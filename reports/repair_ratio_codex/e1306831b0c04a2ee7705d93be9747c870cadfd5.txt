@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用链、写者冻结及失败回滚逻辑，最后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | `mnt_hold_writers()` 即使返回 `-EBUSY` 也已设置 `MNT_WRITE_HOLD`；原回滚遗漏失败挂载，导致后续写者持续等待。候选补丁将失败挂载纳入清理，恢复持有与解除必须配对的不变量，与上游实质修复一致。([github.com](https://github.com/torvalds/linux/commit/0014edaedfd804dbf35b009808789325ca615716.patch)) |
+| 语义正确性 | 10 | 先按标志解除写者阻塞，再判断是否到达失败挂载，保留原错误码及成功提交顺序。权限或 idmap 检查提前失败时，标志检查也能避免无须执行的解除操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/fs/namespace.c)) |
+| 修复完整性 | 10 | 覆盖非递归操作失败、递归遍历中首个或后续挂载失败，以及此前已成功持有多个挂载的回滚；清理包含失败节点并立即停止，不会处理尚未准备的后续节点。与上游相比仅省略说明注释，无保护路径遗漏。([github.com](https://github.com/torvalds/linux/commit/0014edaedfd804dbf35b009808789325ca615716.patch)) |
+| 回归安全性 | 10 | 修改仅作用于准备失败后的清理区间；成功提交、只读属性和 idmap 更新、传播属性处理及组 ID 失败清理均保留原有行为。已核对的调用链中没有新增分配或额外遍历未处理子树的问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/fs/namespace.c)) |
+| 并发与资源安全 | 10 | 准备及回滚仍由 `mount_lock` 写锁保护，挂载树遍历稳定；继续使用带写内存屏障的 `mnt_unhold_writers()`，正确解除等待写者。未改变引用计数或对象生命周期，也未增加锁顺序依赖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/fs/namespace.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

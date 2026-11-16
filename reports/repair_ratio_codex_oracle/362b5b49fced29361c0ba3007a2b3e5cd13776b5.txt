@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标基线中的监听、取消及资源释放路径核查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 候选补丁能避免源地址损坏后跳过监听清理，但仍在绑定状态检查前改写已有源地址。上游通过栈上临时地址消除这次越权状态修改；候选仅保护其一个后果，未恢复核心不变量。([github.com](https://github.com/torvalds/linux/commit/22e9f71072fa605cbf033158db58e0790101928d.patch)) |
+| 语义正确性 | 4 | 已处于 LISTEN 等非允许状态的对象，在未指定源地址时调用地址解析，仍会先被修改地址族、scope 或 pkey，再返回错误，且错误路径不恢复源地址。跨地址族调用后，监听匹配可能拒绝原本合法的连接。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c)) |
+| 修复完整性 | 3 | 覆盖了无关联设备监听对象的销毁清理，却遗漏重复解析、其他非允许状态，以及对象继续使用期间的地址一致性保护；IPv6 scope 和 AF_IB pkey 的提前写入也仍然存在，未实现上游对这些源地址字段的等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c)) |
+| 回归安全性 | 8 | 从基线调用链看，成功进入 LISTEN 且无关联设备的对象会进入全设备监听链表，失败时已有回滚。因此简化清理条件具有依据，未发现该条件变更本身新增正常功能回归；上述残留问题属于修复遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c)) |
+| 并发与资源安全 | 6 | 移除受损地址判断可恢复监听摘链及子监听销毁，并沿用现有互斥锁、引用计数和设备移除同步机制，能够阻断所报告的悬挂链表 UAF；但地址仍可在相关读者的同步保护之外被修改，资源清理正确不等于共享状态安全。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c)) |
+
+补丁平均分：**4.8 / 10**。计算式：**(3 + 4 + 3 + 8 + 6) ÷ 5 = 4.8**。

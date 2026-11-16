@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的相关调用、状态变化及清理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游用独立标志记录缓冲区所有权，避免删除、搬移属性条目后再读取其 `e_value_inum`。候选使用提前保存且相关调用不修改的 `i.in_inode`，在目标版本中等效地区分动态分配与 inode 内部缓冲区，消除了错误释放和遗漏释放的根因。([github.com](https://github.com/torvalds/linux/commit/b87c7cdf2bed4928b899e1ce91ef0d147017ba45.patch)) |
+| 语义正确性 | 9 | 原有属性迁移、删除顺序、返回值及状态更新保持不变。提前退出时缓冲区仍可能为 NULL，但 `kvfree(NULL)` 安全，因此去掉 `buffer` 判空不会破坏错误处理语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c0927a7a5391f7d8e593e5e50ead7505a23cadf9/fs/ext4/xattr.c?review=1)) |
+| 修复完整性 | 9 | 已核对分配失败、EA inode 读取失败、查找失败、外部块设置失败及源条目删除成功或失败的清理路径；均按原始缓冲区来源决定释放。同一事务连续迁移多个属性或空间不足后重试时，每次调用重新初始化标志，未发现上游保护场景的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c0927a7a5391f7d8e593e5e50ead7505a23cadf9/fs/ext4/xattr.c?review=1)) |
+| 回归安全性 | 9 | 目标版本的相关被调用函数只读取 `i.in_inode`，不会在迁移中改变它，因此复用该字段不会误判所有权；原有块共享、配额及失败清理流程继续有效。源码审核未发现本次修改引入的功能回归，但现有验证不包含系统性的故障注入测试。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c0927a7a5391f7d8e593e5e50ead7505a23cadf9/fs/ext4/xattr.c?review=1)) |
+| 并发与资源安全 | 9 | 所有权判断改用调用栈中的稳定状态，不再依赖已被搬移或清零的条目；动态缓冲区在统一出口释放，借用的 inode 内部地址不会被释放。原有 xattr 写锁、块锁及引用管理保持有效，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c0927a7a5391f7d8e593e5e50ead7505a23cadf9/fs/ext4/xattr.c?review=1)) |
+
+补丁平均分：**9.0**，计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

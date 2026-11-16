@@ -1,0 +1,13 @@
+我会先读取两项上游提交的完整 diff，再核对目标版本的调用路径和文件表生命周期，判断候选补丁是否提供等效保护。
+
+已读完两项上游提交：修复要求组合使用 UNSHARE 和 CLOEXEC 时保留全部文件描述符，回归测试还检查高位描述符仍可使用。候选补丁只调整操作上界；我正在核对截断复制和退出清理路径，确认其后果。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 重新读取新表容量能够限制 CLOEXEC 位图写入，消除原越界写路径；但仍错误地对 UNSHARE＋CLOEXEC 使用截断复制，未恢复上游要求的“保留全部打开的描述符，仅设置关闭标志”不变量。([github.com](https://github.com/torvalds/linux/commit/fec8a6a691033f2538cd46848f17f337f0739923.patch)) |
+| 语义正确性 | 2 | 已确认存在接口语义错误：共享表中存在 fd 1000 时，调用 `close_range(3, ~0U, UNSHARE＋CLOEXEC)` 仍会使调用者丢失该描述符，后续访问得到 EBADF，而调用本身返回成功；正确行为应保留描述符至 exec 时再关闭。([github.com](https://github.com/torvalds/linux/blob/5e60366d56c630e32befce7ef05c569e04391ca3/fs/file.c?plain=1)) |
+| 修复完整性 | 3 | 覆盖了新旧表容量不同导致的位图越界，却未覆盖上游回归测试明确验证的高位描述符保留及其 CLOEXEC 状态。描述符在复制阶段已经遗漏，后续标记、重复调用和退出清理均不能补回。([github.com](https://github.com/torvalds/linux/commit/6abc20f8f879d891930f37186b19c9dc3ecc34dd.patch)) |
+| 回归安全性 | 4 | 普通关闭路径和错误返回流程未见新增实质问题，但组合标志的合法操作仍会静默丢失文件描述符，破坏应用在 exec 前继续使用文件、管道或套接字的正常行为；不能作为上游修复的等效替代。([github.com](https://github.com/torvalds/linux/commit/fec8a6a691033f2538cd46848f17f337f0739923.patch)) |
+| 并发与资源安全 | 8 | 新增容量读取有 RCU 保护，发生在私有表创建后；后续位图操作继续持有文件表锁，原有引用获取、表安装和旧表释放流程得到保留。就相关路径而言，未发现新增竞态、UAF、重复释放或泄漏，且原位图越界得到阻断。([github.com](https://github.com/torvalds/linux/blob/5e60366d56c630e32befce7ef05c569e04391ca3/fs/file.c?plain=1)) |
+
+补丁平均分：**4.0 / 10**。计算式：**（3＋2＋3＋4＋8）÷5＝4.0**。

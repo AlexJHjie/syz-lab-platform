@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再沿目标版本的调用链核对根对象引用、脏 inode 清理及卸载路径，最后给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 在销毁 writer 前增加 root 引用，并保持到垃圾 inode 清理结束，确实修复了该清理窗口内 root 提前释放的问题。但未恢复上游要求的完整安全不变量：只读或 writer 已脱离时，inode 驱逐应仅清理资源，停止修改元数据。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/segment.c)) |
+| 语义正确性 | 4 | 候选仍允许无链接 inode 在只读或无 writer 状态下执行块映射截断、inode 标脏和 ifile 删除，并提交事务；上游在取得事务读锁后检查状态，通过清理并中止事务退出。延长 root 生命周期不能替代这些状态语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/inode.c)) |
+| 修复完整性 | 4 | 覆盖了 detach 末尾垃圾列表的生命周期问题，但遗漏因文件系统错误降级为只读、writer 尚存在时的驱逐，以及 writer 销毁期间内部脏 inode 列表和 iput 队列在只读状态下的清理。上游在公共驱逐回调中统一保护这些场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/super.c)) |
+| 回归安全性 | 6 | 正常可写路径基本保持原状，但延长生命周期后，detach 末尾原先发生 UAF 的路径可以继续修改元数据，此时已无 writer 处理这些修改；同步构段也只会返回 `-EROFS`。这是实际的状态处理缺口，但现有证据不足以进一步断言必然造成磁盘损坏或资源耗尽。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/inode.c)) |
+| 并发与资源安全 | 8 | 新引用在持有段构造写锁且 writer 仍持有 root 时取得，在解锁并完成垃圾列表清理后成对释放，同时延长 root 所属 ifile 的生命周期；未发现新增引用泄漏、重复释放或锁递归问题。该保护对所覆盖的清理窗口有效，但不能补足上述状态检查遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/segment.c)) |
+
+补丁平均分：**5.6 / 10**。计算式：`(6 + 4 + 4 + 6 + 8) ÷ 5 = 5.6`。

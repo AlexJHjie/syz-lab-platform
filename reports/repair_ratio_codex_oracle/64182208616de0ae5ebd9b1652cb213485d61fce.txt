@@ -1,0 +1,11 @@
+已读取上游提交说明及完整 diff，正在核对目标版本中的回调、定时器和错误路径，确认候选补丁的集中释放方式是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 能修复核心层提前拒绝及驱动不支持目标 SE 时的上下文泄漏，但未恢复“上下文仅由唯一所有者释放”的不变量。上游按是否进入异步回调路径区分释放责任；候选补丁依赖返回值统一释放，存在明确的误释放。([github.com](https://github.com/torvalds/linux/commit/25ff6f8a5a3b8dc48e8abda6f013e8cc4b14ffea.patch)) |
+| 语义正确性 | 2 | 目标版本的 `nci_hci_send_event()` 成功时返回已发送的字节数，且调用链原样传回；非空 APDU 成功发送后，候选补丁的 `if (rc)` 会释放仍供回调使用的上下文，而驱动只在负返回值时取消定时器。正常成功路径因此产生 UAF 和重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ceaa837f96adb69c0df0397937cd74991d5d821a/net/nfc/nci/hci.c)) |
+| 修复完整性 | 3 | 覆盖了上游修复的无回调错误出口，但发送失败后的回滚不完整：ST21NFCA 定时器会投递 `timeout_work`，仅调用 `del_timer_sync()` 无法取消已投递或正在执行的工作，后续仍可能回调已释放上下文。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ceaa837f96adb69c0df0397937cd74991d5d821a/net/nfc/netlink.c)) |
+| 回归安全性 | 2 | 新增释放逻辑使 ST-NCI 的正常成功发送路径发生内存安全回归；此外，负返回值时取消定时器，也取消了上游保留的超时通知及软／硬复位恢复流程，未提供等效处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ceaa837f96adb69c0df0397937cd74991d5d821a/net/nfc/nci/hci.c)) |
+| 并发与资源安全 | 2 | 缺少释放与回调之间的所有权同步。即使同步删除定时器，ST-NCI 已执行的超时回调也可能先释放上下文，随后调用者再次释放；ST21NFCA 已排队的超时工作则可在调用者释放后访问它。清除 `bwi_active` 无法阻止这些回调。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ceaa837f96adb69c0df0397937cd74991d5d821a/drivers/nfc/st-nci/se.c)) |
+
+补丁平均分：**2.4 / 10**。计算式：`(3 + 2 + 3 + 2 + 2) ÷ 5 = 2.4`。

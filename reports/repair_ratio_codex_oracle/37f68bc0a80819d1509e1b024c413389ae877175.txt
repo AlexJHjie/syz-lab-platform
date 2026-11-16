@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游确认的根因是延迟分配映射被全部跳过后，记录数仍为零，却通过下标 −1 设置末尾标志，导致越界写。候选补丁在访问前检查记录数大于零，与上游恢复相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/1bba82fe1afac69c85c1f5ea137c8e73de3c8032.patch)) |
+| 语义正确性 | 10 | 与上游修改在执行语义上完全一致：存在输出记录时继续设置 `BMV_OF_LAST`，没有记录时跳过该访问；保留映射过滤、记录计数及后续尾部空洞报告的原有行为。([github.com](https://github.com/torvalds/linux/commit/1bba82fe1afac69c85c1f5ea137c8e73de3c8032.patch)) |
+| 修复完整性 | 10 | 保护直接位于遍历结束后的危险访问处，覆盖单个或多个延迟分配映射全部被过滤、空洞也未输出等导致零记录的情形；已有记录时保持原处理。上游完整 diff 仅包含这一条件保护，候选实现未遗漏其实质修改。([github.com](https://github.com/torvalds/linux/commit/1bba82fe1afac69c85c1f5ea137c8e73de3c8032.patch)) |
+| 回归安全性 | 9 | 候选与上游仅有换行差异；新增条件不改变合法非空输出，也不提前退出或阻断后续处理，源码比较未发现相关功能回归。验证依据为静态分析及题述单次 PoV，尚无更广泛运行验证。([github.com](https://github.com/torvalds/linux/commit/1bba82fe1afac69c85c1f5ea137c8e73de3c8032.patch)) |
+| 并发与资源安全 | 9 | 已核实刷盘后仍可因并发写缺页出现延迟分配映射；候选允许这些映射被跳过，同时避免零记录时的越界写，与上游处理一致。修改不新增锁、分配或释放操作；尚无并发压力测试证据。([github.com](https://github.com/torvalds/linux/commit/1bba82fe1afac69c85c1f5ea137c8e73de3c8032.patch)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

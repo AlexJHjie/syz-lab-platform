@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链及错误清理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游指出根因为拒绝畸形规则时遗漏错误码赋值，导致清理后仍返回成功、调用者跳过剩余内存释放。候选补丁在 hooks 不匹配时设置 `-EINVAL`，恢复失败必须返回错误并完成释放的安全不变量，与上游修复等效。([github.com](https://github.com/torvalds/linux/commit/62ce44c4fff947eebdf10bb582267e686e6835c9.patch)) |
+| 语义正确性 | 10 | hooks 不匹配时明确返回 `-EINVAL`；拒绝发生在表替换及表模块引用调整之前，原表保持有效。合法请求的替换、计数器处理和成功返回语义均得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3245cb65fd91cd514801bf91f5a3066d562f0ac4/net/bridge/netfilter/ebtables.c?raw=true)) |
+| 修复完整性 | 10 | 已核对原生及兼容模式两个调用者：均经由修改后的公共函数，并在收到错误后释放规则内存和 `newinfo`；公共错误路径负责扩展清理、临时计数器及链栈释放。覆盖上游涉及的全部必要路径，重复提交也不会再通过该分支持续泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3245cb65fd91cd514801bf91f5a3066d562f0ac4/net/bridge/netfilter/ebtables.c?raw=true)) |
+| 回归安全性 | 10 | 修改仅纠正既有拒绝分支的返回状态，使调用者执行应有的释放；未扩大拒绝条件，也未改变合法输入及其他错误分支的行为。结合两个调用者的释放逻辑，未发现本次修改引入的功能或兼容性缺陷。([github.com](https://github.com/torvalds/linux/commit/62ce44c4fff947eebdf10bb582267e686e6835c9.patch)) |
+| 并发与资源安全 | 10 | 保留既有互斥锁保护与解锁顺序；扩展销毁及模块引用释放在公共清理路径执行，调用者随后释放剩余内存，职责无重叠。该分支未发布新表，核对清理回调后未发现新增竞态、重复释放或 UAF。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3245cb65fd91cd514801bf91f5a3066d562f0ac4/net/bridge/netfilter/ebtables.c?raw=true)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

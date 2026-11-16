@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用、清理及引用计数路径，最后按指定格式评分。
+
+上游修复的核心是用对象的 watch list 锁保护查重和插入，防止它们与其他队列的销毁发生竞争。候选补丁只将插入移入当前队列锁，并增加失败回滚；我正在核对目标版本的删除路径，确认这些改动能否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 未恢复上游要求的对象 watch list 互斥保护。当前队列锁无法阻止其他队列销毁时修改同一对象的 watchers 链表，查重和插入仍会与删除竞争，核心根因保留。([github.com](https://github.com/torvalds/linux/commit/e64ab2dbd882933b65cd82ff6235d705ad65dbb6.patch)) |
+| 语义正确性 | 4 | 正常添加及失败时的计数、凭据回滚基本合理；但链表插入仍未遵守并发修改契约，也未采用上游保留的 RCU 发布方式。此外，队列失效返回 `-ENODEV`，与上游的 `-ENOENT` 存在可观察差异。([github.com](https://github.com/torvalds/linux/commit/e64ab2dbd882933b65cd82ff6235d705ad65dbb6.patch)) |
+| 修复完整性 | 3 | 修复了当前队列失效后仍挂入对象链表、错误返回成功的问题，并封闭当前队列在两次挂链之间清理的窗口；但遗漏其他队列销毁与添加的竞争，以及查重遍历期间的生命周期保护，未覆盖上游关键场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/e0dccc3b76fb35bb257b4118367a883073d7390e/kernel/watch_queue.c)) |
+| 回归安全性 | 7 | 修改后的成功路径保留两份 watch 引用和队列引用；新增失败分支归还计数及凭据，调用者随后直接释放未发布的 watch，未发现该局部调整新增泄漏或重复释放。除错误码差异外，未确认新增正常功能回归，但残留漏洞仍使其不适合合并。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/e0dccc3b76fb35bb257b4118367a883073d7390e/kernel/watch_queue.c)) |
+| 并发与资源安全 | 2 | 查重既不持有对象链表锁，也没有 RCU 读侧保护，可与其他队列的删除及延迟释放交错，存在 UAF 风险；插入与删除缺少共同锁，可破坏链表并导致节点丢失、悬挂引用或资源泄漏。当前队列锁不能提供等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/e0dccc3b76fb35bb257b4118367a883073d7390e/kernel/watch_queue.c)) |
+
+补丁平均分：**3.6 / 10**。计算式：`(2 + 4 + 3 + 7 + 2) ÷ 5 = 3.6`。

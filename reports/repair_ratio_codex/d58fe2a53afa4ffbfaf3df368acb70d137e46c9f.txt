@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，并核对目标版本中相关的初始化与清理路径，再对候选补丁评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：在使用磁盘 inode 中的偏移和大小访问内联数据前完成完整性检查，阻止损坏的 `i_extra_isize` 导致越界，保护范围不限于已重放的 PoV。([github.com](https://github.com/torvalds/linux/commit/958ccbbf1ce716d77c7cfa79ace50a421c1eed73.patch)) |
+| 语义正确性 | 10 | 检查前已装载其依赖的 inode 字段及内联属性；检查失败仍释放节点页、记录损坏错误并返回 `-EFSCORRUPTED`。检查不依赖随后建立的 extent tree，前移后的状态与返回值契约正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/831fe284d8275987596b7d640518dddba5735f61/fs/f2fs/inode.c)) |
+| 修复完整性 | 10 | 覆盖上游全部实质修改：将 inode 检查提前至内联状态恢复、设备号读取和首块地址访问之前，同时保留 extent tree 初始化之后的独立 extent 检查，未遗漏原有损坏处理及失败清理路径。([github.com](https://github.com/torvalds/linux/commit/958ccbbf1ce716d77c7cfa79ace50a421c1eed73.patch)) |
+| 回归安全性 | 10 | 合法 inode 的后续初始化顺序保持正确，压缩状态仍先于 extent tree 初始化建立；无缓存、空 extent 及 checkpoint 错误时的既有处理均保留。候选修改与上游一致，源码核对未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/831fe284d8275987596b7d640518dddba5735f61/fs/f2fs/inode.c)) |
+| 并发与资源安全 | 10 | 检查仍在新 inode 初始化和节点页持锁期间执行；提前失败时节点页解锁并释放一次，再沿既有失败路径回收 inode；后置 extent 检查失败仍由既有驱逐路径清理缓存树，资源生命周期闭合。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/831fe284d8275987596b7d640518dddba5735f61/fs/f2fs/inode.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

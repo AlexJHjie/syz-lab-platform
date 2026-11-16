@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的不变量：属性值临时缓冲区只需虚拟地址连续，大值分配可在物理连续内存不足时回退到 vmalloc，消除对此处高阶连续分配的不必要依赖。两处实质修改均与上游等效。([github.com](https://github.com/torvalds/linux/commit/cc12a6f25e07ed05d5825a1664b67a970842b2ca.patch)) |
+| 语义正确性 | 9 | 目标版本的属性读取、校验及写入通过普通内存访问处理缓冲区，不要求物理连续；候选保留属性迁移顺序、状态更新和错误返回语义，分配彻底失败时仍返回内存不足。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/644e9524388a5dbc6d4f58c492ee9ef7bd4ddf4d/fs/ext4/xattr.c)) |
+| 修复完整性 | 10 | 覆盖上游涉及的整个临时缓冲区生命周期：内联值和 EA inode 值均使用新分配方式，成功及各失败出口统一匹配释放；循环搬移多个属性时，各次调用独立分配和清理，无遗漏的旧释放路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/644e9524388a5dbc6d4f58c492ee9ef7bd4ddf4d/fs/ext4/xattr.c)) |
+| 回归安全性 | 9 | 小值仍走原有分配路径，零长度处理保持兼容；大值回退后的缓冲区适用于现有复制和写入操作，未发现本次修改引入的功能或兼容性缺陷。现有证据主要为源码核验及一次 PoV，尚无广泛压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/644e9524388a5dbc6d4f58c492ee9ef7bd4ddf4d/mm/util.c)) |
+| 并发与资源安全 | 9 | 调用者持有可睡眠的属性写锁，分配保留 GFP_NOFS 约束；统一释放能够识别两种分配来源，缓冲区在同步使用完成后释放。未发现新增竞态、重复释放、UAF 或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/644e9524388a5dbc6d4f58c492ee9ef7bd4ddf4d/fs/ext4/inode.c)) |
+
+补丁平均分：**9.4 / 10**。计算式：**(10 + 9 + 10 + 9 + 9) ÷ 5 = 9.4**。

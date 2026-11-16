@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并结合目标基线中的调用链、状态转换和请求释放路径核对候选补丁，再按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同安全不变量：两个请求队列中的请求均在持有 `req_lock` 时标记为 ERROR，再交由锁外清理，避免取消路径根据旧状态重复删除链表节点，真正消除了此次链表损坏的根因。([github.com](https://github.com/torvalds/linux/commit/11c10956515b8ec44cf4f2a7b9d8bf8b9dc05ec4.patch)) |
+| 语义正确性 | 9 | 提前填写传输错误并通过写屏障先于 ERROR 状态发布，与等待端的读屏障配合，保持已有错误优先及正确返回错误的语义。`cancelled` 仅处理 SENT 状态，符合调用者仅对仍在等待响应的请求完成取消的契约。([github.com](https://github.com/torvalds/linux/blob/d47136c2801540e80f41ec7e063d8d592568ad76/net/9p/client.c)) |
+| 修复完整性 | 9 | 覆盖已发送、尚未发送两类请求，以及连接错误与普通取消、响应接收、flush 完成之间的竞争。额外的锁内 SENT 检查还封闭了 flush 调用前检查通过、获取锁前请求已变成 ERROR 的窗口，未发现上游必要场景遗漏。([github.com](https://github.com/torvalds/linux/blob/d47136c2801540e80f41ec7e063d8d592568ad76/net/9p/trans_fd.c)) |
+| 回归安全性 | 9 | 正常 SENT 请求仍完成摘链和取消；已接收、已出错或已取消请求不再重复清理。错误回调仍在锁外执行，正常收发流程和关闭时停止工作、释放引用的顺序保持原有行为，未发现此次修改引入的功能回归。([github.com](https://github.com/torvalds/linux/blob/d47136c2801540e80f41ec7e063d8d592568ad76/net/9p/trans_fd.c)) |
+| 并发与资源安全 | 9 | 状态与队列所有权在同一锁下转换；ERROR 请求由连接清理路径统一摘链并通过回调释放引用，`cancelled` 跳过这些请求可避免重复摘链、重复减引用。原有请求引用能够支撑提前发布错误至回调完成期间的生命周期，未发现新增死锁、UAF 或泄漏。([github.com](https://github.com/torvalds/linux/commit/11c10956515b8ec44cf4f2a7b9d8bf8b9dc05ec4.patch)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

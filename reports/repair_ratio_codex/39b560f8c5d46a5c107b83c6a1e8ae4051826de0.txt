@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中的调用链和回调实现，确认候选补丁对空指针、错误返回及资源清理路径的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复针对 dump 调用传入空 `info` 时的解引用。候选补丁使用相同的条件判断取得 `extack`，恢复“仅在 `info` 非空时访问其成员”的安全不变量，与上游修复等效。([github.com](https://github.com/torvalds/linux/commit/46cdedf2a0fa20a99ca8be40bccde7487e13b77a.patch)) |
+| 语义正确性 | 10 | 普通 GET 继续传递原有 `extack`，dump 则传递空指针；下游错误消息宏支持空 `extack`。返回值及 dump 对不支持设备的静默跳过行为均得到保留。([github.com](https://github.com/torvalds/linux/blob/55be6084c8e0e0ada9278c2ab60b7a584378efda/net/ethtool/netlink.c)) |
+| 修复完整性 | 10 | 已核对无 PHY、无 PSE、缺少状态回调、驱动查询成功及失败等分支，均通过同一入口获得等效保护。每次查询仍初始化状态；候选补丁未遗漏上游覆盖的必要路径。([github.com](https://github.com/torvalds/linux/blob/55be6084c8e0e0ada9278c2ab60b7a584378efda/net/ethtool/pse-pd.c)) |
+| 回归安全性 | 10 | 唯一实现差异是提前将条件表达式结果保存为局部变量；调用者保证非空 `info` 在调用期间有效，该读取不依赖设备操作初始化。合法查询、错误传播和回复生成行为均保持一致。([github.com](https://github.com/torvalds/linux/blob/55be6084c8e0e0ada9278c2ab60b7a584378efda/net/ethtool/netlink.c)) |
+| 并发与资源安全 | 10 | 保留调用者的 RTNL 保护、PSE 控制器互斥锁及设备引用管理；设备操作初始化失败时沿原路径返回，成功后即使查询失败也执行完成处理，保持运行时电源管理配对。新增局部指针不改变所有权或生命周期。([github.com](https://github.com/torvalds/linux/blob/55be6084c8e0e0ada9278c2ab60b7a584378efda/net/ethtool/netlink.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

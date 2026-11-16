@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff 和基线源码，核对字体切换、尺寸调整失败及引用计数的处理，再给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 实现了上游的核心保护：检查并返回 `vc_resize()` 错误，失败时恢复旧字体数据、宽高及字符数，保留旧字体引用，消除字体参数与原屏幕缓冲区不一致的根因。([github.com](https://github.com/torvalds/linux/commit/a5a923038d70d2d4a86cb4e3f32625a5ee6e7e24.patch)) |
+| 语义正确性 | 8 | 成功路径及错误返回正确，并额外恢复高位字体掩码。但反向调用 `set_vc_hi_font()` 不是无损回滚：彩色控制台跨越 256/512 字符模式时，先前转换丢弃的字形高位或颜色属性位无法恢复，失败操作仍可能改变屏幕内容；这一限制源于原有转换机制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/video/fbdev/core/fbcon.c?x=1)) |
+| 修复完整性 | 8 | 覆盖尺寸检查、屏幕及 Unicode 缓冲区分配失败、尺寸调整回调报错等返回路径；完整保存字体结构，并无条件恢复所有权标志，也覆盖内置字体恢复场景。主要不足是跨字符模式失败时未完整保存并恢复屏幕编码内容。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/tty/vt/vt.c)) |
+| 回归安全性 | 9 | 保留原有尺寸调整、刷新及成功后释放旧字体的行为。回调的错误出口位于滚动状态更新之前，候选补丁恢复字体后未发现新增的几何状态残留；新增失败分支也没有重复调用尺寸调整或显示驱动。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/video/fbdev/core/fbcon.c?x=1)) |
+| 并发与资源安全 | 9 | 调用仍受控制台锁保护。失败时撤销新字体引用，仅在归零时释放，适用于新分配、共享及新旧指针相同的情况；旧字体引用保持不变。相比上游仅递减引用，还避免了新分配字体失败后的零引用泄漏，未发现新增 UAF、重复释放或锁问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/tty/vt/vt.c)) |
+
+补丁平均分：**8.6 / 10**。计算式：`(9 + 8 + 8 + 9 + 9) ÷ 5 = 8.6`。

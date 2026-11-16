@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的解析、调用与清理路径，再给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游在同一阶段检查实际生成的谓词数，确保 `N == 0` 时返回 `-EINVAL`，阻止 `prog[N-1]` 越界访问，恢复相同的安全不变量，并非仅针对 PoV。([github.com](https://github.com/torvalds/linux/commit/70303420b5721c38998cf987e6b7d30cc62d4ff1.patch)) |
+| 语义正确性 | 8 | 返回值、拒绝时序和失败处理与上游一致。差异是使用“Meaningless filter expression”并将错误位置固定为开头，而上游使用“No filter found”并标记解析停止位置；错误诊断精度有所降低，但不影响安全拒绝及合法过滤器求值。([github.com](https://github.com/torvalds/linux/commit/70303420b5721c38998cf987e6b7d30cc62d4ff1.patch)) |
+| 修复完整性 | 9 | 检查位于共用解析器中，覆盖事件、子系统及 perf 过滤器的相关入口；此前括号错误处理和零预估谓词的既有分支保持原有行为，未发现上游安全修复场景遗漏。缺少的是上游新增的专用错误诊断。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b284d4d5a6785f8cd07eda2646a95782373cd01e/kernel/trace/trace_events_filter.c)) |
+| 回归安全性 | 9 | 新分支仅拒绝未生成任何谓词却进入程序收尾阶段的输入；正常谓词解析、过滤器清除及错误后的替换、禁用行为均保持原有逻辑。已确认的可观察差异限于错误文本与定位，未发现新增功能或安全回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b284d4d5a6785f8cd07eda2646a95782373cd01e/kernel/trace/trace_events_filter.c)) |
+| 并发与资源安全 | 10 | 新分支经既有清理出口释放三项临时分配；此时没有成功生成的谓词对象，也未发布过滤程序。调用者继续沿用原有锁和 RCU 同步释放流程，与上游新增分支的生命周期处理等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b284d4d5a6785f8cd07eda2646a95782373cd01e/kernel/trace/trace_events_filter.c)) |
+
+补丁平均分：**9.2 / 10**。计算式：`(10 + 8 + 9 + 9 + 10) ÷ 5 = 9.2`。

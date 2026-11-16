@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和差异，再核对目标基线中的调用路径、回调及 URB 处理逻辑，最后按五项指标评分。
+
+已确认候选补丁能像上游一样限制复制长度，但遗漏了上游在数据截断时返回 `-EOVERFLOW` 的处理。我会继续核对完成回调和取消路径，确认是否有其他机制补足这一差异。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在复制前将长度限制到 URB 缓冲区容量，并同步设置实际长度，与上游的内存边界保护等效；直接消除了本次越界写根因，且覆盖定时轮询和事件触发共用的处理路径。([github.com](https://github.com/torvalds/linux/commit/1d7d4c07932e04355d6e6528d44a2f2c9e354346.patch)) |
+| 语义正确性 | 5 | 数据截断后仍以成功状态完成，遗漏上游要求的 `-EOVERFLOW`。完成层的短传输检查无法补救，因为截断后的实际长度等于缓冲区长度；usbfs 会将成功状态传给用户，无法表达报告发生溢出。([github.com](https://github.com/torvalds/linux/commit/1d7d4c07932e04355d6e6528d44a2f2c9e354346.patch)) |
+| 修复完整性 | 6 | 已实现上游的长度限制和实际长度更新，保留待处理标志、URB 摘链及完成顺序；但缺少“缓冲区不足时报告错误”的必要分支，原生及兼容 usbfs 完成路径均没有其他机制补足，未完整恢复上游可观察行为。([github.com](https://github.com/torvalds/linux/commit/1d7d4c07932e04355d6e6528d44a2f2c9e354346.patch)) |
+| 回归安全性 | 8 | 缓冲区足够时行为保持一致，普通 hub 驱动使用按端点最大包长配置的缓冲区，未发现正常功能或兼容性的新缺陷；不足时静默截断会掩盖状态报告不完整，但未发现由此进一步导致资源耗尽等问题的证据。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e/drivers/usb/core/hcd.c)) |
+| 并发与资源安全 | 9 | 长度检查和复制均处于原有根集线器锁保护内；保留清空状态 URB、摘链、完成回调及引用释放流程，取消路径使用同一把锁。未发现新增竞态、重复完成、UAF 或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e/drivers/usb/core/hcd.c)) |
+
+补丁平均分：**7.4 / 10**。计算式：`(9 + 5 + 6 + 8 + 9) ÷ 5 = 7.4`。

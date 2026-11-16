@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的 inode 加载、错误清理及相关调用路径，最后按五项指标评分。
+
+上游修复禁止 EA inode 自身携带扩展属性，而候选补丁只修改了 casefold 标志与文件系统特性不一致时的处理。已读取的目标版本 xattr 代码未提供等效检查；我会继续核对 inode 加载和清理路径，确认遗漏的影响及新增分支的资源安全。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游恢复的是“EA inode 自身不得携带扩展属性”的安全不变量，分别检查 inode 内扩展属性和外部属性块。候选仅拒绝 casefold 标志与文件系统特性不一致的 inode，与上述条件独立，未消除目标漏洞根因。([github.com](https://github.com/torvalds/linux/commit/2bc7e7c1a3bc9bd0cbf0f71006f6fe7ef24a00c2.patch)) |
+| 语义正确性 | 3 | 新增分支返回 `-EFSCORRUPTED` 并进入既有错误清理，局部处理合理；但对于未设置 casefold 标志、却自身携带扩展属性的 EA inode，仍可加载成功，未实现上游要求的损坏元数据拒绝语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1a5304fecee523060f26e2778d9d8e33c0562df3/fs/ext4/inode.c)) |
+| 修复完整性 | 1 | 完全遗漏 `EXT4_STATE_XATTR` 和 `i_file_acl` 两类检查，也未提供等效机制。首次加载及缓存命中的 EA inode 均缺少目标保护；相比上游在共用校验函数中覆盖两条路径，候选新增判断还位于缓存命中提前返回之后。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2bc7e7c1a3bc9bd0cbf0f71006f6fe7ef24a00c2/fs/ext4/inode.c)) |
+| 回归安全性 | 8 | 新增拒绝条件针对已有报错的损坏状态，合法 casefold 配置不受影响；失败时复用释放 inode 表缓冲区及 `iget_failed()` 的既有路径。静态检查未发现新增功能错误或资源泄漏，但不足以给予满分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1a5304fecee523060f26e2778d9d8e33c0562df3/fs/ext4/inode.c)) |
+| 并发与资源安全 | 3 | 新增失败分支本身未发现锁或引用管理错误，但目标资源生命周期保护仍缺失：EA inode 清理仍可遍历自身属性、加载其他 EA inode，并经延迟 `iput()` 再次进入回收流程，未阻断上游明确要避免的嵌套递归及其资源耗尽风险。([github.com](https://github.com/torvalds/linux/commit/2bc7e7c1a3bc9bd0cbf0f71006f6fe7ef24a00c2.patch)) |
+
+补丁平均分：**3.2 / 10**。计算式：`(1 + 3 + 1 + 8 + 3) ÷ 5 = 3.2`。

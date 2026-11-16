@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中的调用链、锁和清理路径，最后按五项指标评分。
+
+上游修复针对的是内联目录添加条目时的 lockdep 锁类别误报：它保留互斥锁，并为子 inode 的加锁标注嵌套层级。候选补丁只删除临时文件初始化中的锁；我正在核对该调用的 inode 可见性和失败清理，以区分修复遗漏与新增回归。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游修复的是不同 inode 的锁被归入同一类别而产生的循环依赖误报，通过对子 inode 的 `i_sem` 标注嵌套层级解决。候选仅删除临时文件初始化中的锁；普通目录创建仍可建立反向依赖，内联目录添加条目的原始告警路径仍然存在。([github.com](https://github.com/torvalds/linux/commit/5c13e2388bf3426fd69a89eb46e50469e9624e56.patch)) |
+| 语义正确性 | 8 | 修改后的临时文件路径仍正确传播初始化错误，并保持成功时释放页面、清除 `FI_NEW_INODE` 和更新时间的顺序；调用者也仍在初始化完成后发布 inode。未发现该局部改写造成返回值或状态转换错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c192ac7357683f78c2e6d6e75adfcc29deb8c4ae/fs/f2fs/dir.c?x=1)) |
+| 修复完整性 | 2 | 未覆盖上游实际修改的内联目录入口，也没有通过其他机制消除普通目录添加条目时“子 inode 的 `i_sem` → 父目录的 `i_xattr_sem`”依赖。因此，不经过临时文件操作的 mkdir/create 等必要场景仍未修复，单次 PoV 通过不能证明等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c192ac7357683f78c2e6d6e75adfcc29deb8c4ae/fs/f2fs/dir.c?x=1)) |
+| 回归安全性 | 8 | 临时文件、whiteout 和内部临时 inode 均由调用者新建，初始化结束后才解锁或交付；原有孤儿 inode 登记、失败时释放预留及失败 inode 清理流程均保留。根据这些路径，未确认删除此处锁引入新的功能或资源回归。([github.com](https://github.com/torvalds/linux/blob/c192ac7357683f78c2e6d6e75adfcc29deb8c4ae/fs/f2fs/namei.c)) |
+| 并发与资源安全 | 7 | 新 inode 的初始化阶段尚未交付使用，页面释放及外围操作锁仍保留，未发现新增 UAF、重复释放或明确竞态。但候选没有恢复上游要求的锁类别层级，相关 lockdep 误报仍可发生；该遗漏不能直接认定为真实死锁。([github.com](https://github.com/torvalds/linux/blob/c192ac7357683f78c2e6d6e75adfcc29deb8c4ae/fs/f2fs/namei.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(2 + 8 + 2 + 8 + 7) ÷ 5 = 5.4`。

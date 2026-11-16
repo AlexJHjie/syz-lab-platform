@@ -1,0 +1,13 @@
+我会读取上游提交的完整 diff 和目标版本相关源码，核对索引计算、边界条件及资源生命周期，再按五项指标评分。
+
+已读到上游提交说明和完整 diff，候选补丁与上游修改一致：按 SQE 配置选择索引步长。目标版本的 fdinfo 代码也已确认；我会继续核对 SQE 分配大小及回调的生命周期保护，验证两种布局下的边界安全性。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游根因是 fdinfo 无条件按 128 字节步长定位 SQE，导致普通 64 字节模式下读错条目或越界。候选按 `sq_shift` 计算偏移，恢复布局与寻址一致的不变量，实质修复与上游一致。([github.com](https://github.com/torvalds/linux/commit/00927931cb630bbf8edb6d7f4dadb25139fc5e16.patch)) |
+| 语义正确性 | 10 | 目标版本中，`sq_shift` 默认值为 0，仅在启用 `IORING_SETUP_SQE128` 时为 1；修改后两种模式分别使用正确步长，且扩展字段仍仅在 128 字节模式读取，符合接口布局。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/io_uring/fdinfo.c)) |
+| 修复完整性 | 9 | 完整实现上游唯一实质修改；结合已有索引范围检查、遍历数量限制和环形数组掩码，覆盖普通及扩展 SQE、最大合法索引、非法索引和队列回绕。此处只读取诊断信息，没有新增事务状态或失败回滚路径；结论基于源码审核。([github.com](https://github.com/torvalds/linux/commit/00927931cb630bbf8edb6d7f4dadb25139fc5e16.patch)) |
+| 回归安全性 | 9 | 普通模式恢复正确条目定位，128 字节模式的寻址结果保持一致；输出格式和扩展字段读取条件均保留。未发现本次修改引入的功能或兼容性缺陷，但未独立进行构建及运行回归验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/io_uring/fdinfo.c)) |
+| 并发与资源安全 | 9 | 索引仍经 `READ_ONCE` 获取并校验，修改未增加共享状态写入、锁或资源操作。proc 调用者持有文件引用，回调保留上下文引用的获取与释放；既有并发快照可能不精确，不构成本次修改新增的缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/io_uring/fdinfo.c)) |
+
+补丁平均分：**9.4 / 10**，计算式：`(10 + 10 + 9 + 9 + 9) ÷ 5 = 9.4`。

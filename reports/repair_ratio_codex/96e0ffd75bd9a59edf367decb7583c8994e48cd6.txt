@@ -1,0 +1,13 @@
+我会读取两项上游提交的完整说明和 diff，再沿目标版本的相关调用与清理路径核对候选补丁，最后按指定格式给出评分。
+
+两项上游修复分别在属性解析处校验大小关系、在位图分配处抑制超大分配告警。候选补丁只检查挂载时的 `$MFT`；我正在核对它是否仍放行超过属性分配大小的数据，以及新增拒绝路径的资源清理是否正确。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 仅限制 `$MFT` 的大小不超过卷大小，未恢复上游要求的非驻留属性 `data_size ≤ alloc_size`、`valid_size ≤ alloc_size`。即使满足候选检查，属性大小仍可超过自身分配大小，因此只是拦截部分异常输入。([github.com](https://github.com/torvalds/linux/commit/019d22eb0eb707fc099e6e8fad9b3933236a06d0.patch)) |
+| 语义正确性 | 5 | 新检查在更新 MFT 位图状态前返回 `-EINVAL`，局部顺序合理；但卷大小不能替代属性分配大小，仍会接受上游明确拒绝的损坏属性，并将其大小写入 inode。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/49c13ed0316d55d73f1c81c66a7e2abd743f9ae6/fs/ntfs3/inode.c)) |
+| 修复完整性 | 3 | 检查仅覆盖挂载阶段取得 `$MFT` 后的单一位置，遗漏其他 inode 及非驻留属性的通用解析路径；也未等效覆盖 `wnd_init()` 的公共分配保护，包括卷簇位图初始化路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/49c13ed0316d55d73f1c81c66a7e2abd743f9ae6/fs/ntfs3/inode.c)) |
+| 回归安全性 | 8 | 新增判断不分配资源，不改变通过检查后的执行流程；拒绝路径复用现有 inode 与文件系统清理逻辑。结合 MFT 读取成功后清除临时指针的处理，未发现新增重复释放或正常挂载功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/49c13ed0316d55d73f1c81c66a7e2abd743f9ae6/fs/ntfs3/inode.c?raw=true)) |
+| 并发与资源安全 | 6 | 未发现新增锁、引用计数或生命周期错误；但卷大小上限不能保证位图数组满足分配器限制，仍可能请求超大连续内存，且缺少上游的 `__GFP_NOWARN` 保护，相关分配告警问题尚未完整解决。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/49c13ed0316d55d73f1c81c66a7e2abd743f9ae6/fs/ntfs3/bitmap.c?raw=true)) |
+
+补丁平均分：**5.0 / 10**。计算式：`(3 + 5 + 3 + 8 + 6) ÷ 5 = 5.0`。

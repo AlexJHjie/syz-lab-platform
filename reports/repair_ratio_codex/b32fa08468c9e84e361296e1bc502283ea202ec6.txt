@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的相关调用路径、状态切换及资源清理逻辑。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过限定仅在 `pg_vec` 非空时释放位图，避免误释放联合体中的 V3 遗留指针。候选在 V3 RX 清理时将该联合体指针清零，使后续 V1/V2 操作不再取得伪位图指针；结合目标版本的写入及清理路径，属于等效根因修复。([github.com](https://github.com/torvalds/linux/commit/ec6af094ea28f0f2dda1a6a33b14cd57e36a9755.patch)) |
+| 语义正确性 | 9 | 清零发生在同步停止 V3 定时器之后，且仅作用于需要释放页向量的 RX 路径。正常创建成功时不会清除活动环状态，返回值、版本切换限制及 V1/V2 位图交换语义保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c)) |
+| 修复完整性 | 9 | 已核对正常撤销、关闭清理、重复撤销、V3 转 V1/V2，以及创建过程中因并发映射导致的安装失败：产生 V3 联合体指针的清理路径均会执行新增清零；提前失败路径不会留下新指针，未发现上游必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c)) |
+| 回归安全性 | 9 | 活动环撤销若因映射竞争失败，局部 `pg_vec` 为空，不会触发新增清零；V3 TX 路径亦不受影响。清零后的 V3 RX 状态会在下次创建时重新初始化，未发现合法操作行为或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c)) |
+| 并发与资源安全 | 9 | 调用者持有 socket 锁，清零前已完成网络路径同步和定时器同步删除，随后仍通过局部 `pg_vec` 释放实际资源。未发现新增竞态、死锁、重复释放或泄漏；此结论基于源码路径核对，未以单次 PoV 通过替代验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

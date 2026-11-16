@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的相关调用与类型检查逻辑，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：先判断类型指针是否为空，再调用会解引用指针的类型分类函数。不存在的类型 ID 因短路求值而安全返回错误，直接消除空指针解引用根因。([github.com](https://github.com/torvalds/linux/commit/e4f07120210a1794c1f1ae64d209a2fbc7bd2682.patch)) |
+| 语义正确性 | 10 | 两个判断均无副作用；交换顺序后，非空类型的接受与拒绝条件保持等价，无大小类型及 VAR、DATASEC 仍被拒绝，错误返回值和日志保持原有契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bed3c0d84e7e25c8e0964d297794f4c215b01f33/kernel/bpf/btf.c)) |
+| 修复完整性 | 10 | 完整覆盖上游涉及的数组索引类型、数组元素类型、结构体及共用回调的联合体成员。检查位于解析入栈和成员回调之前，解析恢复后处理后续成员时也会执行；错误沿原调用链进入统一清理，无必要路径遗漏。([github.com](https://github.com/torvalds/linux/commit/e4f07120210a1794c1f1ae64d209a2fbc7bd2682.patch)) |
+| 回归安全性 | 10 | 修改仅调整纯条件判断顺序；合法类型的解析、尺寸检查、成员检查及状态更新均保持原有行为。对原本会崩溃的无效引用恢复正常拒绝，未引入额外分配、循环或兼容性变化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bed3c0d84e7e25c8e0964d297794f4c215b01f33/kernel/bpf/btf.c)) |
+| 并发与资源安全 | 10 | 检查发生于 BTF 加载验证阶段，对象尚未发布；候选修改不改变锁、引用计数或解析状态写入。新增可达的错误返回沿既有路径释放验证环境、类型表及解析数据，资源生命周期完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bed3c0d84e7e25c8e0964d297794f4c215b01f33/kernel/bpf/btf.c)) |
+
+补丁平均分：**10.0**。计算式：**(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0**。

@@ -1,0 +1,10 @@
+我会先读取上游提交说明、完整差异和目标版本的相关调用路径，再核对候选补丁的修复效果与回归风险。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游将被移动目录的加锁提前到事务启动之前，恢复“先取得 i_rwsem，再启动事务”的顺序。候选仅提前解锁，仍在持有事务句柄时获取 i_rwsem，根本性的锁顺序反转未消除。([github.com](https://github.com/torvalds/linux/commit/3c92792da8506a295afb6d032b4476e46f979725.patch)) |
+| 语义正确性 | 4 | 目录修改仍受锁保护，whiteout 回滚仍在事务内完成，且保留先停止事务再 iput 的顺序；但目录重命名仍违反锁与事务的顺序约束，合法并发操作可能无法完成。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e492250d5252635b6c97d52eddf2792ec26f1ec1/fs/ext4/namei.c)) |
+| 修复完整性 | 2 | 普通目录重命名和 RENAME_WHITEOUT 两条路径均先启动事务、后获取目录锁，候选均未修正。上游在入口提前加锁并调整提前退出的解锁路径；候选没有实现相应的全程锁顺序保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e492250d5252635b6c97d52eddf2792ec26f1ec1/fs/ext4/namei.c)) |
+| 回归安全性 | 8 | 就新增改动而言，解锁仍位于目录修改及 whiteout 回滚之后，事务停止和 whiteout 引用释放的配对保持不变，未发现明确新增的功能或资源回归；此项不重复扣除原死锁未修复的问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e492250d5252635b6c97d52eddf2792ec26f1ec1/fs/ext4/namei.c)) |
+| 并发与资源安全 | 2 | VFS 不会替普通目录重命名预先锁住源目录，候选保留的事务内加锁因而确实可达。提前解锁无法解除发生在获取锁时的等待，仍可能与持目录锁后等待事务推进的操作形成死锁。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e492250d5252635b6c97d52eddf2792ec26f1ec1/fs/namei.c)) |
+
+补丁平均分：**3.6 / 10**。计算式：**(2 + 4 + 2 + 8 + 2) ÷ 5 = 3.6**。

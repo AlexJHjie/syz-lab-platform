@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本的比较函数、调用路径和键长度校验，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游在 `hfs_asc2mac()` 的转换循环中增加目标剩余空间检查，防止写出 31 字节名称缓冲区。候选仅限制后续键比较的读取长度；比较执行前越界写已经发生，根因完全保留。([github.com](https://github.com/torvalds/linux/commit/c53ed55cb275344086e32a7080a6b19cb183650b.patch)) |
+| 语义正确性 | 3 | 合法目录键的比较语义基本保持，但未恢复上游保证的名称截断行为：启用输入字符集转换时，目标空间耗尽后仍可继续写入，并生成超过名称容量的长度。比较阶段区分超长键不能修正此前产生的非法名称及键长度。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/trans.c)) |
+| 修复完整性 | 1 | 未保护查找、删除、重命名等路径中的名称转换，也遗漏创建和重命名时直接构造线程记录的转换调用；后者并不通过候选修改的名称键比较来获得保护。上游对转换函数的统一边界检查覆盖这些调用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/dir.c)) |
+| 回归安全性 | 8 | 对长度不超过 31 的有效键，截断不改变比较输入，新增长度差在原比较相等时仍为零，父目录排序及名称大小写折叠规则保持。未发现候选新增的正常功能回归，但这不能抵消原漏洞仍然存在的问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/string.c)) |
+| 并发与资源安全 | 2 | 候选未新增锁或资源释放操作，未发现新增死锁、泄漏问题；但本次修复应消除的越界写仍可破坏名称缓冲区之外的内存。目录树互斥锁只能串行化操作，不能提供缓冲区边界保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/trans.c)) |
+
+补丁平均分：**3.0 / 10**。计算式：`(1 + 3 + 1 + 8 + 2) ÷ 5 = 3.0`。

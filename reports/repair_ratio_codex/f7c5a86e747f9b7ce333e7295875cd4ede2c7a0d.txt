@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中页数组分配、页固定及释放路径，判断候选补丁是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 上游修复的是 `kvmalloc_node()` 对超大请求忽略 `__GFP_NOWARN`、仍触发警告的问题，同时保留分配失败。候选补丁能阻断 AF_XDP 页数组分配触发该警告，但未修复分配器对该标志的处理，属于局部规避。([github.com](https://github.com/torvalds/linux/commit/0708a0afe291bdfe1386d74d5ec1f0c27e8b9168.patch)) |
+| 语义正确性 | 6 | 页数上限按元素大小计算，能够保证该数组分配不超过 `INT_MAX`。但对于其他参数合法且内存锁定额度足够的超限请求，上游静默分配失败并返回 `-ENOMEM`，候选补丁提前返回 `-EINVAL`；额度不足时还会改变原有 `-ENOBUFS` 的错误优先级，未保留相同的可观察行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f4bc5bbb5fef3cf421ba3485d6d383c27ec473ed/net/xdp/xdp_umem.c)) |
+| 修复完整性 | 4 | 覆盖了 AF_XDP 此处所有超过数组字节数阈值的请求，而非仅拦截单个 PoV；但上游保护的是所有进入超限检查且显式携带 `__GFP_NOWARN` 的分配调用。候选补丁未修改公共分配路径，其他调用者仍会遇到同一标志被忽略的问题。([github.com](https://github.com/torvalds/linux/commit/0708a0afe291bdfe1386d74d5ec1f0c27e8b9168.patch)) |
+| 回归安全性 | 7 | 阈值以内的正常注册路径保持原状；超限数组在目标版本的分配回退路径中本就会失败，不能据此认定候选补丁破坏了原本可成功的大 UMEM 注册。已确认的兼容性变化主要是新增参数限制及错误码、错误优先级变化，未发现额外功能或资源耗尽问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f4bc5bbb5fef3cf421ba3485d6d383c27ec473ed/net/xdp/xdp_umem.c)) |
+| 并发与资源安全 | 9 | 新检查位于页记账、数组分配及页固定之前；失败后已有创建错误路径会释放 UMEM 对象和 ID，调用者不会发布失败对象。注册互斥、成功发布顺序及原有清理路径均未改变，未发现新增竞态、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f4bc5bbb5fef3cf421ba3485d6d383c27ec473ed/net/xdp/xdp_umem.c)) |
+
+补丁平均分：**6.0 分**。计算式：`(4 + 6 + 4 + 7 + 9) ÷ 5 = 6.0`。

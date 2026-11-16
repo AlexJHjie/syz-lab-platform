@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并结合目标版本的调度器回调及失败路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过删除重复初始化，避免已重建的调度链表和 `rr_next` 被清空。候选补丁先解除调度，在初始化后才重新挂载剩余队列；结合目标版本回调分析，可恢复相同安全不变量，消除非空发送队列对应空调度指针的根因。([github.com](https://github.com/torvalds/linux/commit/2e990dfd13974d9eae493006f42ffb48707970ef.patch)) |
+| 语义正确性 | 9 | 目标版本的 RR、优先级调度器在解除全部调度后，初始化仅重置已经为空的全局调度状态，FCFS 初始化为空操作；随后重建调度不会覆盖保存在流扩展中的队列和优先级设置。返回值、流状态更新及当前消息续发机制保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/stream_sched_rr.c)) |
+| 修复完整性 | 9 | 覆盖首次初始化、流数变化后保留排队数据、重复调用及流数不变的跳转路径；输出数组分配失败时补做重新调度，输入数组分配失败仍进入原有清理流程。静态检查未发现遗漏上游所保护的必要场景，但缺少系统性的故障注入验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/stream.c)) |
+| 回归安全性 | 9 | 根据三种调度器实现，延后重新调度仍按剩余发送队列恢复调度顺序，并保留优先级及逐流状态；没有新增分配或改变错误返回契约。未发现与本修复相关的功能回归，单次 PoV 重放之外仍缺少多调度器运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/stream_sched_rr.c)) |
+| 并发与资源安全 | 9 | 在迁移、释放流扩展及替换输出数组期间保持解除调度，成功后才重建引用；失败分支恢复剩余队列的可调度性。结合回调和清理实现，未发现新增悬空链表、重复释放或引用泄漏；补丁也未新增锁或异步执行路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/stream.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

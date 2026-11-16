@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的预分配使用、释放及错误处理路径，确认候选补丁是否提供等效保护。
+
+上游修复是在直接 I/O 分配块前清除内联数据许可状态；候选补丁只限制预分配的使用长度，没有更新该状态。我会继续核对分配器的调用和释放逻辑，判断这个限长操作的实际影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游在直接 I/O 分配块前清除 `EXT4_STATE_MAY_INLINE_DATA`，防止已有块映射的文件再次创建内联数据。候选仅限制预分配使用长度，未恢复这一安全不变量，属于抑制分配器断言症状。([github.com](https://github.com/torvalds/linux/commit/4bb26f2885ac6930984ee451b952c5a6042f2c0e.patch)) |
+| 语义正确性 | 2 | 直接 I/O 写入、截短、缓冲写入后，仍可能错误创建内联数据，清除磁盘 inode 的块映射区域并改变存储格式标志；后续写回中的状态断言也未得到保护。限制 `len` 无法纠正这些状态转换。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4fe89d07dcc2804c8b562f6c7896a45643d34b2f/fs/ext4/inline.c)) |
+| 修复完整性 | 1 | 未覆盖上游保护的直接 I/O 入口及其后续缓冲写入路径。已有 inode 预分配、新建预分配、组预分配或普通块分配均未获得等效的内联状态保护；分配失败时归还预分配计数也不会修正该状态。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4bb26f2885ac6930984ee451b952c5a6042f2c0e/fs/ext4/file.c)) |
+| 回归安全性 | 7 | 对状态一致的合法分配，所需区间不会超过剩余预分配量，新增上限不改变结果；现有调用者排除剩余量为零的预分配，新建预分配也先初始化剩余量。未发现独立的正常路径回归，但异常状态下继续分配的安全性不能由一次 PoV 证明。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/4fe89d07dcc2804c8b562f6c7896a45643d34b2f/fs/ext4/mballoc.c)) |
+| 并发与资源安全 | 3 | 保留了已有预分配锁、引用计数及 RCU 释放机制，未发现新增锁错误；但仍允许块映射与内联状态冲突。错误创建内联数据后，截短可直接走内联清理并跳过普通块回收，块资源生命周期仍不安全。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/4fe89d07dcc2804c8b562f6c7896a45643d34b2f/fs/ext4/mballoc.c)) |
+
+补丁平均分：**2.8 / 10**。计算式：`(1 + 2 + 1 + 7 + 3) ÷ 5 = 2.8`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调度器回调、调用路径及失败处理，最后按五项指标评分。
+
+已读取上游完整补丁，并核对目标版本的三种调度器。关键差异是候选补丁在取消全部调度后、重新调度前调用初始化；目前源码显示，此处 RR 和优先级调度器的相关状态已被清空，这次初始化是冗余操作。接下来核对调用者和分配失败路径，确认是否存在例外。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游删除重新调度后的初始化，避免清空有效的调度链表和 `rr_next`。候选将初始化移至全部取消调度之后、重新调度之前，使保留的数据重新建立有效调度状态；按目标版本回调实现分析，恢复了相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/2e990dfd13974d9eae493006f42ffb48707970ef.patch)) |
+| 语义正确性 | 9 | RR 的取消调度已清空链表及下一流指针，优先级调度器也已摘除活动流和优先级节点，FCFS 初始化为空操作。因此新增调用在此处属于冗余初始化，不改变优先级配置、返回值或后续调度顺序，与上游方案在目标版本上等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/stream_sched_rr.c)) |
+| 修复完整性 | 9 | 已核对首次初始化、协商调整流数、流数不变的跳转及重复调用；保留流的扩展状态不因输出数组重分配而失效。输出分配失败前调度已重建，输入分配失败仍执行原有调度器清理，未发现上游修复涉及的遗漏路径。([github.com](https://github.com/torvalds/linux/blob/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/associola.c)) |
+| 回归安全性 | 9 | 三种现有调度器在新增调用位置均满足初始化前置条件；保留队列重建、越界流数据丢弃和正常出队行为与上游一致。冗余调用本身未构成已确认的功能回归；结论基于源码路径核对，未将一次 PoV 通过视为全面验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/stream.c)) |
+| 并发与资源安全 | 9 | 新增初始化仅重置已清空的调度状态，不分配或释放资源，也不改变锁及引用计数操作。随后重建调度仍使用保留的扩展对象，清理回调仍可正常遍历；未发现本次改动新增的悬空引用、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/63bdf4284c38a48af21745ceb148a087b190cd21/net/sctp/stream_sched_rr.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

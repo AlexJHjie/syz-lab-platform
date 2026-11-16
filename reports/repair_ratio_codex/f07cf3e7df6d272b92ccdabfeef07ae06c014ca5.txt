@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再对照目标版本的重命名、错误回滚及日志处理路径核查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游要求先获取被移动目录的 `i_rwsem`，再启动日志事务。候选仅提前解锁，仍在事务启动后获取该锁，锁序反转及死锁根因均未消除。([github.com](https://github.com/torvalds/linux/commit/3c92792da8506a295afb6d032b4476e46f979725.patch)) |
+| 语义正确性 | 4 | 目录项更新及返回值处理基本保留，但合法的目录重命名仍违反目录锁与日志事务的顺序契约，存在无法完成操作的死锁风险；退出时提前解锁不能纠正此前的错误加锁顺序。([github.com](https://github.com/torvalds/linux/commit/3c92792da8506a295afb6d032b4476e46f979725.patch)) |
+| 修复完整性 | 2 | 普通重命名和 `RENAME_WHITEOUT` 均先建立事务，再获取源目录锁；候选没有修复其中任何一条路径，也没有实现上游提前加锁后对查找失败、事务启动失败等出口的配套解锁安排。([github.com](https://github.com/torvalds/linux/commit/3c92792da8506a295afb6d032b4476e46f979725.patch)) |
+| 回归安全性 | 8 | 就新增改动而言，解锁仍位于目录内容更新之后；后续白化回滚操作的是父目录项，原有白化 inode 清理、事务停止及缓冲区释放流程均保留，未发现明确新增的功能或资源回归。此项不重复惩罚原漏洞未修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e492250d5252635b6c97d52eddf2792ec26f1ec1/fs/ext4/namei.c)) |
+| 并发与资源安全 | 2 | 候选保留了防止源目录内联格式转换的操作期间保护，但关键并发约束仍不满足：持有活动事务时可能阻塞于源目录锁，原有死锁风险仍在；缩短退出阶段的持锁时间不构成等效保护。([github.com](https://github.com/torvalds/linux/commit/3c92792da8506a295afb6d032b4476e46f979725.patch)) |
+
+补丁平均分：**3.4 / 10**。计算式：`(1 + 4 + 2 + 8 + 2) ÷ 5 = 3.4`。

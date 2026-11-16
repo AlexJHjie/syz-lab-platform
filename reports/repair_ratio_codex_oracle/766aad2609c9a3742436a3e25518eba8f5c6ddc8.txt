@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的控制传输路径，重点检查方向选择和零长度请求的语义。
+
+上游补丁仅按请求方向选择 pipe；候选补丁还加入了长度条件，因此零长度 IN 请求的选择不同。我正在核对 USB 核心的方向检查，以判断这一差异的实际影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 消除了所有控制请求固定使用接收 pipe 的根因，OUT 请求改用发送 pipe。额外的长度条件符合目标版本 USB 核心的实际方向判定，恢复了 pipe 与传输方向一致的不变量。([github.com](https://github.com/torvalds/linux/commit/e9b667a82cdcfe21d590344447d65daed52b353b.patch)) |
+| 语义正确性 | 9 | 非零长度请求按方向位选择 pipe；零长度请求统一选择发送 pipe，与核心将无数据阶段控制传输判为 OUT 的规则一致。零长度 IN 情况虽与上游实现不同，但不会修改 setup 请求字段，也无需数据回拷，未发现接口语义错误。([github.com](https://github.com/torvalds/linux/blob/2293be58d6a18cab800e25e42081bacb75c05752/drivers/usb/core/urb.c?plain=1)) |
+| 修复完整性 | 9 | 覆盖 IN/OUT 与零长度/非零长度组合，且保留长度限制、用户复制失败、分配失败、传输失败及统一释放路径。上游提取 `is_in` 的两处替换只是复用相同方向判断，候选保留原表达式具有等效效果；零长度 IN 还避免了上游实现仍可能触发的方向警告。([github.com](https://github.com/torvalds/linux/commit/e9b667a82cdcfe21d590344447d65daed52b353b.patch)) |
+| 回归安全性 | 9 | 正常收发的数据复制、实际传输长度返回和错误传播均得到保留；零长度差异符合目标核心契约。未发现本次改动引入功能退化，但现有证据未包含完整设备及主控制器组合的运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2293be58d6a18cab800e25e42081bacb75c05752/drivers/usb/class/usbtmc.c?raw=true)) |
+| 并发与资源安全 | 9 | 新增变量为调用内局部状态；调用仍由 `io_mutex` 串行化并检查断连状态，断连使用同一锁。同步控制传输在完成或超时取消后释放 URB，随后驱动释放缓冲区；未发现新增竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2293be58d6a18cab800e25e42081bacb75c05752/drivers/usb/class/usbtmc.c?raw=true)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

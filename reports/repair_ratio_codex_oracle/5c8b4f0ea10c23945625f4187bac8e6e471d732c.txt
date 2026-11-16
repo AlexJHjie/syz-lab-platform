@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的调用路径、页拆分和引用计数规则，最后逐项评分。
+
+上游还修复了 smaps 的 PMD 路径，以及 pagemap 的 PTE、PMD 路径；候选补丁只改了 smaps 的 PTE 路径。我正在核对新增引用能否稳定该路径中的页状态，以及引用获取失败时是否会漏计统计。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 获取 folio 引用并复核归属，能够在成功时阻止并发拆分，确实保护了部分危险访问；但只作用于 smaps 的 PTE 路径，没有恢复上游对迁移条目避免读取不稳定 mapcount 的整体保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e0567b7305209c2d689ce57180a63d8dc657ad8/mm/huge_memory.c)) |
+| 语义正确性 | 4 | 引用被冻结时，`folio_try_get()` 可以失败，候选补丁直接跳过该页全部统计，造成 RSS、PSS 等漏计；上游仍统计普通迁移条目，并按 mapcount 为 1 处理。获取引用成功也不能替代这一迁移条目统计规则。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e0567b7305209c2d689ce57180a63d8dc657ad8/include/linux/page_ref.h)) |
+| 修复完整性 | 3 | 缺少上游对 smaps PMD 迁移条目的处理，以及 pagemap PTE、PMD 路径的保护；也未实现迁移条目不设置 `PM_MMAP_EXCLUSIVE` 的行为。新增失败分支直接返回，没有等效统计补偿。([github.com](https://github.com/torvalds/linux/commit/24d7275ce2791829953ed4e72f68277ceb2571c6)) |
+| 回归安全性 | 5 | 新增的提前返回会使并发拆分期间的统计发生额外漏计；临时增加引用还可能使并发 THP 拆分检查或引用冻结失败，进入 `-EBUSY` 回滚，给只读统计操作增加了干扰内存管理的路径。未据此推断持续资源耗尽。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e0567b7305209c2d689ce57180a63d8dc657ad8/include/linux/page_ref.h)) |
+| 并发与资源安全 | 4 | 新增引用在成功及复核失败路径均有对应释放，成功持有引用时可阻止拆分，未发现新增的明确引用泄漏；但保护仅限一个调用入口，上游指出的其他不安全 mapcount 访问没有获得等效并发保护，整体竞态修复仍不完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e0567b7305209c2d689ce57180a63d8dc657ad8/mm/huge_memory.c)) |
+
+补丁平均分：**4.0 / 10**。计算式：`(4 + 4 + 3 + 5 + 4) ÷ 5 = 4.0`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线的调用链与边界处理，最后按指定格式评分。
+
+已确认候选补丁覆盖了四种方向的下溢防护。关键差异是：上游分别判断两块边缘，候选补丁则在任一维度超限时退出整个函数。我会继续核对这是否跳过了仍可安全执行的清理，以及现有锁和资源处理是否受影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在四种显示方向中正确检查字符区域是否超过对应分辨率，阻止下溢所得巨大尺寸进入填充回调；覆盖缩小分辨率时 resize 失败、零行列参数保留旧尺寸等根因场景。检查前发生的无符号减法本身不会访问内存，不构成残留漏洞。与上游一样，以字符尺寸乘积不溢出为前提。([github.com](https://github.com/torvalds/linux/commit/033724d6864245a11f8e04c066002e6ad22b3fd0.patch)) |
+| 语义正确性 | 6 | 上游分别判断两块边缘是否需要清理，候选却在任一维度超限时整体返回。例如未旋转时仅高度超限、右侧仍有有效边缘，上游会清理右侧，候选会跳过；这改变了可观察的清屏行为。([github.com](https://github.com/torvalds/linux/commit/033724d6864245a11f8e04c066002e6ad22b3fd0)) |
+| 修复完整性 | 6 | 四个回调及旋转后的坐标对应均已覆盖，未发现遗漏的下溢填充入口。但没有完整保留“一个维度异常、另一块边缘仍可安全清理”的必要场景；旋转回调中同样存在这种独立清理需求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e99332e7b4cda6e60f5b5916cf9943a79dbef902/drivers/video/fbdev/core/fbcon_ccw.c)) |
+| 回归安全性 | 6 | 两个维度均正常时保留原行为；已确认的回归集中在尺寸不匹配状态下过度跳过清理，可能留下边缘旧像素。相关回调用于控制台切换、标志清理及滚屏，重复调用期间若尺寸仍不匹配，候选也不会补做清理。未发现由此新增的内存破坏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e99332e7b4cda6e60f5b5916cf9943a79dbef902/drivers/video/fbdev/core/fbcon.c)) |
+| 并发与资源安全 | 9 | 新增检查只读取现有尺寸并提前返回，不引入共享状态更新、锁操作、分配或引用计数变化；返回位置没有待释放资源，也不会绕过调用者后续处理。四个回调中均能在提交危险填充请求前退出，未发现新增竞态、死锁或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e99332e7b4cda6e60f5b5916cf9943a79dbef902/drivers/video/fbdev/core/bitblit.c)) |
+
+补丁平均分：**7.2 / 10**。计算式：**(9 + 6 + 6 + 6 + 9) ÷ 5 = 7.2**。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径及边界处理，最后给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过限制 SIZE 防止向上取整溢出；候选改用不会溢出的字数计算，最大所需字节数为 536870912，后续乘法也不溢出。伪造超大 SIZE 无法再以零长度 VALUE/MASK 通过检查，越界扫描前即被拒绝，消除了根因。([github.com](https://github.com/torvalds/linux/commit/e34f1753eebc428c312527662eb1b529cf260240.patch)) |
+| 语义正确性 | 9 | 对非零检测的三处修改符合函数契约：空区间返回假，完整字中存在非零值返回真，对齐结束且此前全零返回假。首尾部分字的掩码处理仍正确，能够接受超出内核范围但扩展位全零的请求，并拒绝修改范围外位的请求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2eee25858f246051b49c42c411629c78513e2a8/net/ethtool/bitset.c)) |
+| 修复完整性 | 9 | VALUE 和 MASK 的长度均在扫描及更新前验证，NOMASK、掩码更新和不同字节序包装最终共用该检查。虽未复制上游统一的 32767 位上限，但紧凑格式受实际属性长度约束；详细格式不按 SIZE 扫描或分配内存，未发现因此遗漏的危险路径。([github.com](https://github.com/torvalds/linux/commit/e34f1753eebc428c312527662eb1b529cf260240.patch)) |
+| 回归安全性 | 8 | 新增行为主要是纠正扩展位检查的误判，保留短位图更新、NOMASK 尾部清零及合法掩码操作。调用者仍在校验成功后才提交驱动配置，未发现明确功能回归；但一次 PoV 重放未充分验证新增接受路径及跨架构边界行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2eee25858f246051b49c42c411629c78513e2a8/net/ethtool/bitset.c)) |
+| 并发与资源安全 | 9 | 修复后扫描范围受已验证的属性载荷约束，巨大 SIZE 不再触发越界读取或超长扫描；补丁不增加共享状态、分配或引用操作。已核对的调用路径保留 RTNL 保护、错误退出清理，以及大端包装缓冲区释放，未发现新增竞态或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2eee25858f246051b49c42c411629c78513e2a8/net/ethtool/bitset.c)) |
+
+补丁平均分：**8.8 / 10**。计算式：`(9 + 9 + 9 + 8 + 9) ÷ 5 = 8.8`。

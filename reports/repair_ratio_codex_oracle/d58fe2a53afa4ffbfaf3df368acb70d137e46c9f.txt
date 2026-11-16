@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：在使用磁盘提供的 inode 布局参数前完成合法性检查，阻止损坏的 `i_extra_isize` 等参数进入内联数据恢复并导致越界访问，消除了检查时序错误这一根因。([github.com](https://github.com/torvalds/linux/commit/958ccbbf1ce716d77c7cfa79ace50a421c1eed73.patch)) |
+| 语义正确性 | 10 | 提前检查所需的 inode 基本字段、内联标志和尺寸均已初始化；压缩参数检查直接读取磁盘字段，不依赖后续初始化。拒绝损坏 inode 时仍释放节点页、记录损坏错误并返回 `-EFSCORRUPTED`，符合上游语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/831fe284d8275987596b7d640518dddba5735f61/fs/f2fs/inode.c)) |
+| 修复完整性 | 10 | 完整覆盖上游要求的两阶段校验：inode 检查提前保护内联恢复、设备号读取及首块地址访问；extent 检查仍在 extent 树初始化后执行，保留无树、空 extent、检查点错误及非法块地址等分支处理，未发现遗漏。([github.com](https://github.com/torvalds/linux/commit/958ccbbf1ce716d77c7cfa79ace50a421c1eed73.patch)) |
+| 回归安全性 | 10 | 与上游的实质行为一致：合法 inode 继续执行原有恢复及初始化流程，压缩标志仍先于 extent 树初始化设置，extent 校验未被错误提前。损坏 inode 在产生后续页修改或缓存分配前被拒绝，未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/831fe284d8275987596b7d640518dddba5735f61/fs/f2fs/inode.c)) |
+| 并发与资源安全 | 10 | 检查仍位于新 inode 的受保护初始化阶段；失败时节点页解锁并释放引用，随后通过既有 `iget_failed()` 路径清理。提前失败尚未分配 extent 树，后续失败仍由原有驱逐流程销毁，未新增锁、引用计数或生命周期缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/831fe284d8275987596b7d640518dddba5735f61/fs/f2fs/inode.c)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

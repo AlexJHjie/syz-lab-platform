@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的策略校验、索引计算及相关调用路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 候选补丁使含 `ALL` 的混合策略进入有界汇总分支，确实消除了流统计查询中由该输入造成的越界索引；但仍接受 `ALL` 与具体策略混用，未恢复上游要求的策略互斥校验，只完成了内存安全层面的修复。([github.com](https://github.com/torvalds/linux/commit/713358369382cebf92f6e98ce2005f94e7344931.patch)) |
+| 语义正确性 | 4 | 上游明确要求混合策略返回 `-EINVAL`；候选补丁却在关联有效、流扩展已分配时返回全部策略的汇总统计及成功状态，忽略具体策略位，形成可确认的接口语义差异。([github.com](https://github.com/torvalds/linux/commit/713358369382cebf92f6e98ce2005f94e7344931.patch)) |
+| 修复完整性 | 4 | 未补上关联统计与流统计两个入口的混合策略校验。关联统计仍接受该非法组合；流扩展尚未分配时，混合策略也仍提前返回成功，而上游会在查询对象前拒绝。遗漏的是输入校验与错误处理覆盖，不能据此声称关联路径仍有同类越界。([github.com](https://github.com/torvalds/linux/commit/713358369382cebf92f6e98ce2005f94e7344931.patch)) |
+| 回归安全性 | 8 | 对合法的单一策略和纯 `ALL` 查询，分支选择及统计结果保持原样；长度、关联、流编号和用户复制错误处理也未改变。未发现新增的合法功能回归，但非法组合的返回行为仍不符合上游修复要求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bd6bf7c10484f026505814b690104cdef27ed460/net/sctp/socket.c)) |
+| 并发与资源安全 | 8 | 查询仍由原有 socket 锁保护；混合策略改走固定范围的汇总循环，避免将含 `ALL` 的值转换成数组索引。修改不新增分配、引用或释放操作，未发现相关竞态、泄漏或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bd6bf7c10484f026505814b690104cdef27ed460/net/sctp/socket.c)) |
+
+补丁平均分：**6.0 / 10**。计算式：`(6 + 4 + 4 + 8 + 8) ÷ 5 = 6.0`。

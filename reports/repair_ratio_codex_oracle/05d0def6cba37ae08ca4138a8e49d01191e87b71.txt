@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是创建引用未被平衡，导致注销后控制块仍残留一个引用。上游在注销时补减引用；候选在注册成功后释放创建引用，使注销时查找、摘链及最终释放的引用收支平衡，等效消除泄漏。([github.com](https://github.com/torvalds/linux/commit/6be8e297f9bcea666ea85ac7a6cd9d52d6deaf92.patch)) |
+| 语义正确性 | 9 | 新增释放发生在入链并启动定时器之后，链表仍持有引用，不会当场释放对象；接口返回值、协议状态及初始化顺序保持正确。注销时仍按停止定时器、清空队列、摘链、释放的顺序执行。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f49aa1de98363b6c5fba4637678d6b0ba3d18065/net/lapb/lapb_iface.c)) |
+| 修复完整性 | 9 | 已核对重复注册、分配失败、无对象注销、重复注销及注册注销循环：失败分支不受新增释放影响，成功分支均完成引用配平；存在其他接口临时引用时，对象释放会推迟到最后一次引用归还。未发现上游所修泄漏的遗漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f49aa1de98363b6c5fba4637678d6b0ba3d18065/net/lapb/lapb_iface.c)) |
+| 回归安全性 | 9 | 已查看 LAPB over Ethernet、HDLC X.25 和异步 X.25 的注册注销调用及回调；这些调用者通过设备接口使用控制块，不依赖额外的创建引用。候选保留正常收发、连接及关闭行为，未发现本次修改引入的实质回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f49aa1de98363b6c5fba4637678d6b0ba3d18065/drivers/net/wan/lapbether.c?audit=1)) |
+| 并发与资源安全 | 9 | 注册阶段在链表写锁内释放创建引用，查找仍在锁内取得临时引用；注销清理期间由链表引用和查找引用保护对象。定时器本身不增减控制块引用，候选在注销清理阶段的引用数量与上游修复一致，未发现新增的提前释放或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f49aa1de98363b6c5fba4637678d6b0ba3d18065/net/lapb/lapb_iface.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

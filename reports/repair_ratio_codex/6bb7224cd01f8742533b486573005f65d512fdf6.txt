@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再对照目标基线中的调用链、调度器回调与资源清理逻辑进行评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在迁移覆盖及缩减删除流时，先清除该流的优先级引用，再扫描其余引用，仅在最后一个引用消失时释放共享对象，修复了上游指出的 `prio_head` 泄漏根因。([github.com](https://github.com/torvalds/linux/commit/9ed7bfc79542119ac0a9e1ce8a2a5285e43433e9.patch)) |
+| 语义正确性 | 8 | 保留迁移时的扩展对象转移和源指针清空顺序。新增的 PRIO、RR 单流退调度操作在既有整体退调度之后为空操作；FCFS 回调为空，未发现对合法调度行为或返回值的实质改变。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/net/sctp/stream.c)) |
+| 修复完整性 | 8 | 覆盖上游涉及的两处迁移释放位置，并处理空扩展及共享优先级对象。虽未采用上游对整体销毁路径的改写，但基线的 `sched->free()` 已统一退调度并对优先级对象去重释放，随后释放扩展对象，具有等效清理作用，不能据此认定遗漏。([github.com](https://github.com/torvalds/linux/commit/9ed7bfc79542119ac0a9e1ce8a2a5285e43433e9.patch)) |
+| 回归安全性 | 8 | 保留整体销毁、调度器切换及初始化失败时原有的清理机制；新增单流回调不分配内存，也不引入新的失败分支。静态核对未发现本次修改造成的功能回归，但现有一次 PoV 重放不足以充分验证所有组合场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/net/sctp/stream.c)) |
+| 并发与资源安全 | 8 | 释放共享优先级对象前清空当前引用并检查剩余引用，避免逐流清理中的重复释放；PRIO、RR 回调通过既有退调度函数维护链表和下一流指针。未改变既有同步方式，静态检查未发现新增的生命周期或锁问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/net/sctp/stream_sched_prio.c)) |
+
+补丁平均分：**8.2 / 10**。计算式：**(9 + 8 + 8 + 8 + 8) ÷ 5 = 8.2**。

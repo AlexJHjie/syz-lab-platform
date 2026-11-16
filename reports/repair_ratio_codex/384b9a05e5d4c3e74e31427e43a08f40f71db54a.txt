@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中超级块匹配、销毁及相关对象的生命周期。
+
+上游修复调整的是 VFS 公共层中“移出超级块列表、通知死亡、释放私有数据”的顺序；候选补丁只保护 AFS 的匹配回调。我会继续核对其他文件系统是否仍受影响，以及 AFS 提前跳过待销毁对象后能否安全重建。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 候选通过 RCU 读侧保护、清空指针及等待宽限期，实质修复了 AFS 匹配回调访问已释放私有数据的问题。但上游修复的是公共生命周期顺序：先从可匹配列表移除，再允许释放私有数据；候选未恢复这一公共安全不变量。([github.com](https://github.com/torvalds/linux/commit/dc3216b1416056b04712e53431f6e9aefdc83177.patch)) |
+| 语义正确性 | 8 | AFS 普通卷和动态根的匹配条件保持原义；清空后的对象返回不匹配，已匹配的销毁中对象仍由 VFS 状态检查及等待机制处理。挂载初始化失败也经同一销毁入口清理，未发现候选在这些路径引入明确的返回值或状态错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c59d383390f970b891b503b7f79b63a02db2ec5/fs/afs/super.c)) |
+| 修复完整性 | 3 | 仅覆盖 AFS，遗漏上游公共修复保护的其他文件系统及 `sget()` 路径。已核实 Btrfs 的销毁回调在 `kill_anon_super()` 后释放私有结构，而匹配回调直接读取其中字段；候选保留了释放后、摘链前仍可被匹配访问的窗口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c59d383390f970b891b503b7f79b63a02db2ec5/fs/btrfs/super.c?x=1)) |
+| 回归安全性 | 8 | 私有数据置空发生于通用关闭完成之后，原有 inode 清理、卷停用及引用释放流程得到保留，未发现明确的新功能回归。新增同步 RCU 等待会增加卸载及初始化失败清理的延迟，但不能据此认定存在死锁或资源耗尽。([github.com](https://github.com/torvalds/linux/blob/1c59d383390f970b891b503b7f79b63a02db2ec5/fs/afs/super.c)) |
+| 并发与资源安全 | 4 | AFS 回调读取结束后才退出 RCU 临界区，销毁方等待后才释放私有结构及其持有的资源，局部生命周期保护成立；但该机制不保护其他文件系统，Btrfs 匹配与私有结构释放之间的同源 UAF 竞态仍然存在。([github.com](https://github.com/torvalds/linux/blob/1c59d383390f970b891b503b7f79b63a02db2ec5/fs/afs/super.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(4 + 8 + 3 + 8 + 4) ÷ 5 = 5.4`。

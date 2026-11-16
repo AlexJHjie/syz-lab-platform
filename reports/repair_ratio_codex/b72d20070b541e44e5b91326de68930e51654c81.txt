@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，并结合目标版本的调用路径核对候选补丁的覆盖范围与资源处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在 ACQUIRE 构造策略、调用安全模块之前补齐长度校验，覆盖上游修复的缺失检查；额外要求声明长度不超过属性实际载荷，结合原有内部长度等式，阻止伪造长度导致 SELinux 复制安全上下文时越界读取。([github.com](https://github.com/torvalds/linux/commit/a1a7e3a36e01ca6e67014f8cf673cb8e47be5550.patch)) |
+| 语义正确性 | 9 | 保留先校验策略、再校验安全上下文的顺序；校验失败返回 `-EINVAL` 并进入原有释放路径。缺少安全上下文、长度合法以及属性包含额外尾部数据的输入仍可通过，未发现合法输入语义被破坏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/906c40438bb669b253d0daeaf5f37a9f78a81b41/net/xfrm/xfrm_user.c)) |
+| 修复完整性 | 9 | 完整覆盖上游新增检查的位置及失败处理，并通过公共校验函数同时保护已有的 SA、策略增改、按上下文查询或删除及策略过期路径；属性解析已保证固定头可读，未发现与本次修复相关的遗漏边界。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/906c40438bb669b253d0daeaf5f37a9f78a81b41/net/xfrm/xfrm_user.c)) |
+| 回归安全性 | 9 | 新增限制拒绝的是声明长度超过实际载荷的畸形属性，符合下游按 `ctx_len` 读取数据的要求；合法请求仍沿原有策略构造及模板通知流程执行，未发现新增功能错误或资源耗尽路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/906c40438bb669b253d0daeaf5f37a9f78a81b41/security/selinux/xfrm.c)) |
+| 并发与资源安全 | 9 | 校验在安全上下文分配及通知回调之前完成，失败仅释放已分配的临时 state，不产生新的上下文引用；沿用现有配置互斥锁和释放机制，未新增共享状态修改，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/906c40438bb669b253d0daeaf5f37a9f78a81b41/net/xfrm/xfrm_user.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

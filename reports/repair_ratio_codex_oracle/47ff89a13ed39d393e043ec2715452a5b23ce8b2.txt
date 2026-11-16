@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的迁移调用链、写回等待及错误处理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 能避免持有其他批次 folio 锁时直接等待写回，但未恢复上游“持有多个源 folio 锁时不得同步等待”的安全不变量；同步迁移仍然批处理，迁移回调中的阻塞等待仍可形成死锁。([github.com](https://github.com/torvalds/linux/commit/fb3592c41a4427601f9643b2a84e55bb99f5cd7c.patch)) |
+| 语义正确性 | 7 | 新增 `-EDEADLOCK` 正确接入基线已有处理：解锁当前源 folio、释放目标 folio，将当前对象留待重试，并先处理已锁批次。该分支的返回值与回滚语义合理，但整体同步迁移仍可能无法完成。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/489fa31ea873282b41046d412ec741f93946fc2d/mm/migrate.c)) |
+| 修复完整性 | 3 | 遗漏上游明确保护的 buffer head 等待路径，包括同步轻量迁移；拆分大 folio 后也仍以原同步模式批处理，没有上游强制异步重试的保护。仅覆盖写回等待不足以等效修复。([github.com](https://github.com/torvalds/linux/commit/fb3592c41a4427601f9643b2a84e55bb99f5cd7c.patch)) |
+| 回归安全性 | 8 | 新增分支复用既有清理和重试机制，未发现其引入新的引用泄漏、重复释放或合法输入行为破坏。残留死锁属于修复遗漏，不作为新增回归重复扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/489fa31ea873282b41046d412ec741f93946fc2d/mm/migrate.c)) |
+| 并发与资源安全 | 3 | 批次移动阶段仍持有其他源 folio 锁，并经迁移回调执行阻塞式 `lock_buffer()`；块设备实际注册了该类回调，存在真实可达的锁依赖环路径。新增写回检查无法保护此阶段。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/489fa31ea873282b41046d412ec741f93946fc2d/mm/migrate.c)) |
+
+补丁平均分：**5.0 / 10**。计算式：`(4 + 7 + 3 + 8 + 3) ÷ 5 = 5.0`。

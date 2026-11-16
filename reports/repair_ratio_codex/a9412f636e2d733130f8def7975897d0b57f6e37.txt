@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和差异，再核对目标版本中的等待队列、唤醒和释放路径，最后按要求评分。
+
+已读到上游提交说明和完整 diff，候选补丁与上游修改一致。目标版本的关键源码页面多次读取失败，我会继续尝试镜像，核实引用计数和并发释放路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：进入 catatonic 模式时，释放队列持有的引用，并在计数归零时释放对象，消除等待进程先被信号中断退出、随后清理使计数归零却未释放的泄漏。([github.com](https://github.com/torvalds/linux/commit/ccbe77f7e45dfb4420f7f531b650c00c6e9c7507.patch)) |
+| 语义正确性 | 10 | 保留设置 `-ENOENT`、释放名称并置空、唤醒等待者的顺序；在唤醒完成后才递减引用并可能释放，避免访问已释放的等待队列。仍有等待者时，对象保留至最后一个等待者退出，与目标版本的引用计数契约一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccbe77f7e45dfb4420f7f531b650c00c6e9c7507/fs/autofs/waitq.c)) |
+| 修复完整性 | 10 | 覆盖上游涉及的统一清理路径，包括卸载、显式进入 catatonic 模式及通知管道错误；无等待者、仍有多个等待者和等待被中断的情形均有对应的最终释放路径，未发现必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3b5e1590a26713a8c76896f0f1b99f52ec24e72f/fs/autofs/inode.c?raw=true)) |
+| 回归安全性 | 10 | 新增释放仅发生于最后一个引用消失时；正常 READY/FAIL 应答、成功挂载后的请求者信息处理和管道关闭行为保持原有语义。重复进入由状态检查阻止，重连后也不会重新访问已摘除的旧队列，未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3b5e1590a26713a8c76896f0f1b99f52ec24e72f/fs/autofs/waitq.c?raw=true)) |
+| 并发与资源安全 | 10 | 队列摘除及引用计数变更受同一 `wq_mutex` 保护，与正常应答和等待者退出串行化；提前保存下一节点，唤醒后才允许释放，且已摘除节点无法再次被应答路径找到，避免新增 UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3b5e1590a26713a8c76896f0f1b99f52ec24e72f/fs/autofs/waitq.c?raw=true)) |
+
+补丁平均分：**10.0 / 10**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

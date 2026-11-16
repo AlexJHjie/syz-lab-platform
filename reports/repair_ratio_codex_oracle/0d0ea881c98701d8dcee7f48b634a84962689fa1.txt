@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再核对目标基线中的解析、错误退出及资源释放路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 根因是解析失败时，已分配的对象尚未赋给 `param.pmsr_capa`，公共清理无法释放它。上游通过提前赋值修复；候选通过失败分支直接释放，等效恢复资源必须被释放的安全不变量。([github.com](https://github.com/torvalds/linux/commit/098abbd48ec1accf111dde50a2a5392f2a15f59c.patch)) |
+| 语义正确性 | 10 | 保留解析错误码、错误信息及退出顺序。失败时 `param.pmsr_capa` 仍为初始化的 NULL，直接释放后进入公共清理不会重复释放；成功时赋值和设备创建行为保持一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105131df9c3b27673392a6b7ff356360188dc869/drivers/net/wireless/virtual/mac80211_hwsim.c)) |
+| 修复完整性 | 10 | 统一覆盖解析函数实际返回失败的全部分支，包括属性解析失败、缺少类型能力及不支持的测量类型。未提供 PMSR 属性、分配失败、解析成功后创建成功或失败的清理路径均得到保留，与上游修复覆盖范围等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105131df9c3b27673392a6b7ff356360188dc869/drivers/net/wireless/virtual/mac80211_hwsim.c)) |
+| 回归安全性 | 10 | 新增释放仅发生于解析失败、尚未调用设备创建函数的路径；合法输入的处理、返回值及设备能力设置均不变，公共出口仍释放名称资源，没有引入额外分配或功能限制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105131df9c3b27673392a6b7ff356360188dc869/drivers/net/wireless/virtual/mac80211_hwsim.c)) |
+| 并发与资源安全 | 10 | 解析过程仅写入调用内的临时对象，没有发布指针或转移所有权；失败后释放一次即退出。成功路径将能力值复制到设备私有结构，随后释放临时对象，不影响设备生命周期，也未改变锁或引用计数约束。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105131df9c3b27673392a6b7ff356360188dc869/drivers/net/wireless/virtual/mac80211_hwsim.c)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

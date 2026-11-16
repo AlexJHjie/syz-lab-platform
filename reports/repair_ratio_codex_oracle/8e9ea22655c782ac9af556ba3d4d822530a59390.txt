@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再结合目标版本的控制传输调用链，核对零长度请求的处理及候选补丁的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 7 | 候选补丁使所有零长度请求选择 OUT 管道，与 USB 核心根据长度计算的传输方向一致，确实消除了原始方向不匹配告警，并非仅拦截特定 PoV。但上游同时清除请求头的 IN 位，候选未完成这部分规范化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/core/urb.c)) |
+| 语义正确性 | 6 | 非零长度请求的方向判断仍等效；但零长度且携带 IN 位时，候选保留原始 `bRequestType`，`usb_control_msg()` 会原样构造请求头，xHCI 也将其发送出去。因此设备收到的请求与上游不同；目标版本 dummy HCD 的标准请求处理还会按完整请求类型分支，不能认定设备端行为等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/core/message.c)) |
+| 修复完整性 | 6 | 覆盖了零长度请求的管道选择，但遗漏上游对实际 SETUP 请求头的修正；后续 USB 核心只计算内部方向标志，不会清除请求头的 IN 位。该差异每次提交都会保留，不能依靠重复调用或下层处理补齐。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/core/urb.c)) |
+| 回归安全性 | 8 | 原有合法零长度 OUT 请求和非零长度 IN／OUT 请求的处理保持等效，长度上限、数据复制及错误返回路径没有实质变化。已确认的不足集中在异常方向输入与上游行为不一致，未发现独立的正常功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/class/usbtmc.c)) |
+| 并发与资源安全 | 9 | 修改只影响局部方向判断，仍受原有 `io_mutex` 和断连状态检查保护；零长度请求不分配数据缓冲区，同步控制传输的完成、超时取消及释放机制保持有效，未发现新增竞态、UAF、重复释放或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/class/usbtmc.c)) |
+
+补丁平均分：**7.2 / 10**。计算式：**(7 + 6 + 6 + 8 + 9) ÷ 5 = 7.2**。

@@ -1,0 +1,11 @@
+我会先读取两项上游提交的完整说明和 diff，再结合目标版本的解析逻辑及调用路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 公钥解析在位图操作及参数解引用前拒绝 `Opt_err`，同时消除负索引访问和无效参数指针访问；保留负值枚举在此路径上不影响修复等效性。但未修复另一上游提交明确覆盖的 trusted key 负索引问题。([github.com](https://github.com/torvalds/linux/commit/57b0e31453209d746c99e513d80b3d0c44a80891.patch)) |
+| 语义正确性 | 8 | 公钥非法选项返回 `-EINVAL`，合法编码、哈希选项、空白处理及重复选项拒绝逻辑保持正确；查询、加密、解密、签名和验签均通过公共解析入口获得保护，解析失败后沿原有路径清理资源。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/security/keys/keyctl_pkey.c)) |
+| 修复完整性 | 4 | 遗漏 `trusted.c`：`new`、`load`、`update` 均可进入 `getoptions()`，未知选项仍使 `Opt_err = -1` 在错误分支之前传入 `test_and_set_bit()`；候选补丁没有提供等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/security/keys/trusted.c)) |
+| 回归安全性 | 9 | 新增判断仅提前终止无法匹配的公钥参数，不改变合法输入及后续密钥回调行为；即使此前已解析部分参数，失败也会释放信息缓冲区，且尚未查找密钥或调用密码操作，未发现新增功能或资源回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/security/keys/keyctl_pkey.c)) |
+| 并发与资源安全 | 4 | 公钥侧使用调用私有状态，提前返回与现有释放路径兼容；但 trusted key 仍把负索引用于栈上位图，保留越界内存访问及破坏风险。位操作的原子性无法弥补索引越界，后续错误清理也无法撤销该访问。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/security/keys/keyctl_pkey.c)) |
+
+补丁平均分：**6.2 / 10**。计算式：`(6 + 8 + 4 + 9 + 4) ÷ 5 = 6.2`。

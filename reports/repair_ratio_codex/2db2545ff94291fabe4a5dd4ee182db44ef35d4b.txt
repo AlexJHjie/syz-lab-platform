@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的 UHID 写入路径、地址空间检查及相关调用者。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 在嵌入指针解引用前检查 `uaccess_kernel()`，确实阻断了 KERNEL_DS 下读取内核内存的路径；但遗漏上游的凭据一致性检查。继承文件描述符的 setuid 程序即使运行于 USER_DS，仍可能被诱导通过嵌入指针泄露自身内存，安全不变量未完整恢复。([github.com](https://github.com/torvalds/linux/commit/8c01db7619f07c85c5cd81ec5eb83608b56c88f5.patch)) |
+| 语义正确性 | 5 | 检查位置能够保护危险复制，失败也经调用者正常解锁返回；但对上游明确禁止的凭据变化场景仍继续执行创建。此外，KERNEL_DS 请求返回 `-EOPNOTSUPP`，与上游的 `-EACCES` 存在可观察差异。([github.com](https://github.com/torvalds/linux/commit/8c01db7619f07c85c5cd81ec5eb83608b56c88f5.patch)) |
+| 修复完整性 | 4 | 原生与 compat 的 UHID_CREATE 都汇入受保护函数，内核写入路径得到覆盖；但没有其他机制替代 `file->f_cred != current_cred()`，遗漏了上游专门处理的跨安全上下文写入场景。一次 PoV 成功重放不能证明该遗漏路径安全。([github.com](https://github.com/torvalds/linux/commit/8c01db7619f07c85c5cd81ec5eb83608b56c88f5.patch)) |
+| 回归安全性 | 8 | 限制仅作用于旧式 UHID_CREATE，正常 USER_DS 创建及 UHID_CREATE2 等其他命令保持原有执行流程，未发现新增功能或资源耗尽问题；拒绝请求的错误码与上游不同，仍有接口行为差异。([github.com](https://github.com/torvalds/linux/commit/8c01db7619f07c85c5cd81ec5eb83608b56c88f5.patch)) |
+| 并发与资源安全 | 9 | 新检查在现有 `devlock` 保护下、危险复制和设备资源分配之前执行，失败沿公共出口释放锁；不新增资源所有权、引用计数或异步工作状态变化，相关拒绝路径未发现新增竞态、死锁或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/drivers/hid/uhid.c?raw=1)) |
+
+补丁平均分：**6.0**。计算式：`(4 + 5 + 4 + 8 + 9) ÷ 5 = 6.0`。

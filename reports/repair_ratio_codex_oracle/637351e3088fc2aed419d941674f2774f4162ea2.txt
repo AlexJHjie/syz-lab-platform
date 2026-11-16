@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并结合目标版本的字体回调和调用路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 数据读取路径在分配缓冲区、调用字体回调之前限制 `vpitch ≤ 128`，消除了本次漏洞中超大行距导致的缓冲区越界写及向用户空间越界读取。额外的 `op->data` 条件不会放行实际的数据复制路径。([github.com](https://github.com/torvalds/linux/commit/18365ebf23f3e713e5dd8e295c9a639295250f3c.patch)) |
+| 语义正确性 | 8 | 存在明确但有限的返回语义差异：当 `op->data == NULL`、高度大于 128 时，上游统一返回 `-EINVAL`；候选补丁仍进入回调，fbcon 可以成功返回字体元数据。不过该回调在空数据指针时提前返回，不执行字体复制，不能据此认定漏洞仍可利用。([github.com](https://github.com/torvalds/linux/commit/18365ebf23f3e713e5dd8e295c9a639295250f3c.patch)) |
+| 修复完整性 | 8 | 覆盖了上游针对实际字体读出的越界保护，但遗漏了空数据指针查询路径的统一高度校验。该路径不会分配或复制字体数据，因此属于输入校验与可观察行为未完全对齐，未发现实际内存安全路径的遗漏。([github.com](https://github.com/torvalds/linux/commit/18365ebf23f3e713e5dd8e295c9a639295250f3c.patch)) |
+| 回归安全性 | 9 | 普通 GET 固定使用行距 32，合法 GET_TALL 的处理保持原有行为；过小行距仍由回调检查。未发现新增的正常功能破坏或资源耗尽路径，已确认的差异限于上述超界元数据查询。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2eb29d59ddf02e39774abfb60b2030b0b7e27c1f/drivers/tty/vt/vt.c)) |
+| 并发与资源安全 | 9 | 新检查发生在资源分配和加锁之前，拒绝请求时无需清理；原有回调锁保护、解锁及统一释放路径保持完整。空指针查询不执行字体数据访问，未发现新增竞态、泄漏或重复释放问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2eb29d59ddf02e39774abfb60b2030b0b7e27c1f/drivers/tty/vt/vt.c)) |
+
+补丁平均分：**8.6 分**。计算式：`(9 + 8 + 8 + 9 + 9) ÷ 5 = 8.6`。

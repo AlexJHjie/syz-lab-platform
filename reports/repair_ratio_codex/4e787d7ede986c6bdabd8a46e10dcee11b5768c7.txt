@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，并核对目标版本中的调用路径、兼容处理及资源释放，再按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的资源所有权不变量：主参数由 `mbuf` 持有，数组由 `array_buf` 持有，消除了“大于 128 字节的主参数同时携带数组”时指针被覆盖造成的内存泄漏。两份补丁的实质行为一致。([github.com](https://github.com/torvalds/linux/commit/fb18802a338b36f675a388fc03d2aa504a0d0899.patch)) |
+| 语义正确性 | 10 | 数组复制、兼容转换和回调参数均使用独立数组缓冲区；回调后的用户指针恢复、结果回写、错误码优先级及特殊错误处理保持上游语义，主参数仍通过原有 `parg` 处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a409ed156a90093a03fe6a93721ddf4c591eac87/drivers/media/v4l2-core/v4l2-ioctl.c)) |
+| 修复完整性 | 10 | 覆盖多平面缓冲区、EDID、扩展控制及 overlay clips 数组，包括原生与兼容调用。主参数读取失败、数组检查失败、数组分配或复制失败、回调错误及回写失败均进入正确清理路径，没有遗漏上游保护的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a409ed156a90093a03fe6a93721ddf4c591eac87/drivers/media/v4l2-core/v4l2-ioctl.c)) |
+| 回归安全性 | 10 | 经逐项比较，候选补丁与上游仅有声明和排版差异；分配大小、输入边界、回调执行顺序及正常结果回写均保持一致，无数组及使用栈上主参数的路径也能正确处理空指针清理。([github.com](https://github.com/torvalds/linux/commit/fb18802a338b36f675a388fc03d2aa504a0d0899.patch)) |
+| 并发与资源安全 | 10 | 两个分配指针均为调用局部变量，分别保持至统一出口并各释放一次；数组在回调和回写完成后才释放，数组分配失败也不再丢失主参数指针。现有回调锁定机制不受影响，未引入共享状态或新的生命周期缺口。([github.com](https://github.com/torvalds/linux/commit/fb18802a338b36f675a388fc03d2aa504a0d0899.patch)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

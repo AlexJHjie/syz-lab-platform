@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中内联数据的状态转换及相关调用路径。
+
+上游完整 diff 已读取，候选补丁与其保护条件一致：补上“已清除 MAY_INLINE_DATA、但仍保存内联数据”的过渡状态。目标版本源码的相关段落多次读取超时，我会继续尝试官方仓库镜像，核实状态转换与资源处理。
+
+| 指标 | 分数 | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：即使 MAY_INLINE_DATA 已清除，只要实际仍有内联数据，就不进入 extent 查找，避免将内联内容误作 extent 树解析而触发 UAF。目标版本的延迟转换代码确认存在该过渡状态。([github.com](https://github.com/torvalds/linux/commit/835659598c67907b98cd2aa57bb951dfaf675c69.patch)) |
+| 语义正确性 | 10 | 内联数据尚未转换为物理簇映射时返回 0，符合接口契约；调用者据此预留空间。真正完成转换后，内联标志清除，仍走原有 extent 查询及返回值处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/inode.c?raw=true)) |
+| 修复完整性 | 9 | 覆盖上游涉及的初始内联状态、延迟转换过渡状态及转换完成状态；保护位于公共查询入口，对过渡期间的重复调用持续有效。空间预留失败及插入失败后的释放逻辑保持正确，未发现相对上游的遗漏；尚无系统性边界与故障注入验证。([github.com](https://github.com/torvalds/linux/commit/835659598c67907b98cd2aa57bb951dfaf675c69.patch)) |
+| 回归安全性 | 9 | 新增条件仅使实际仍含内联数据的 inode 提前返回“未映射”；普通 extent 文件、非 bigalloc 分支及后续写回转换流程保留原有行为，未发现本次修改引入的功能或兼容性缺陷。结论基于源码审核，缺少广泛回归测试佐证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/inode.c?raw=true)) |
+| 并发与资源安全 | 9 | 检查沿用调用者已有的 i_data_sem 保护，不增加锁、引用或资源分配；提前返回发生在 extent 路径分配之前，无需额外清理。空间预留回滚及页引用释放路径未受破坏，未发现新增竞态、泄漏或重复释放；未进行并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/inode.c?raw=true)) |
+
+补丁平均分：**9.4 / 10**。计算式：**(10 + 10 + 9 + 9 + 9) ÷ 5 = 9.4**。

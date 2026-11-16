@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再对照目标版本的调用链、校验回调及错误清理路径进行评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 5 | 能在跳过重放时检查 AGF 结构，阻止异常 refcount 树高度引发的原始越界。但上游要求执行读校验；候选仅执行结构校验，仍会放行结构合法但 CRC 错误的元数据，未完全恢复缓存内容可信的安全不变量。([github.com](https://github.com/torvalds/linux/commit/22ed903eee23a5b174e240f1cdfa9acf393a5210.patch)) |
+| 语义正确性 | 5 | 新增错误返回及调用者传播基本连贯，配额的“忽略／需要写回”状态也得到保留。但结构校验不能替代读校验：例如 CRC 损坏的 AGF，上游返回校验错误并终止恢复，候选可能返回成功，改变了损坏元数据的处理契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/xfs/libxfs/xfs_alloc.c)) |
+| 修复完整性 | 4 | 缺失上游读校验包含的 CRC 检查。此外，类型不匹配且跳过重放时直接成功返回，即使缓存缓冲区已有校验操作，也不再检查；上游仍会对已有 `b_ops` 执行读校验。扩大普通重放和配额路径的结构检查不能补齐这些遗漏。([github.com](https://github.com/torvalds/linux/commit/22ed903eee23a5b174e240f1cdfa9acf393a5210.patch)) |
+| 回归安全性 | 7 | 配额关闭时忽略缓冲区、正常恢复后的写回选择及 LSN 记录机制基本保留，未确认新增正常功能回归。不过候选把即时结构校验扩展到实际重放路径，这部分行为超出上游修复，现有证据不足以支持优秀档评分。([github.com](https://github.com/torvalds/linux/blob/1b929c02afd37871d5afb9d498426f83432e71c2/fs/xfs/xfs_buf_item_recover.c)) |
+| 并发与资源安全 | 6 | 未发现新增锁、引用计数或释放配对错误，错误分支沿既有释放出口退出。但漏检 CRC 后仍给缓冲区附上 `b_ops`，后续缓存读取会因已有操作而跳过重新校验，使不可信内容继续被使用；缓存生命周期内的验证保障仍有实质缺口。([github.com](https://github.com/torvalds/linux/blob/1b929c02afd37871d5afb9d498426f83432e71c2/fs/xfs/xfs_buf_item_recover.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(5 + 5 + 4 + 7 + 6) ÷ 5 = 5.4`。

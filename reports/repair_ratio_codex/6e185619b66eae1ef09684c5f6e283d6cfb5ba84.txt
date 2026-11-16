@@ -1,0 +1,10 @@
+我会先读取上游提交的完整说明和 diff，再检查目标版本中的调用链与错误清理路径，最后按指定格式评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 两处修改均与上游恢复相同的安全不变量：拆分 extent 时增加引用失败、删除 extent 时减少引用失败，均立即中止事务并返回错误，消除了将内存分配失败升级为 BUG 的根因。([github.com](https://github.com/torvalds/linux/commit/162d053e15fe985f754ef495a96eb3db970c43ed.patch)) |
+| 语义正确性 | 10 | 保留原始错误码并退出处理循环；错误状态阻止后续批量删除及替换项插入，失败的引用删除不会计入 `bytes_found`。已发生的树修改由事务中止机制处理，符合目标版本的错误处理契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/file.c)) |
+| 修复完整性 | 10 | 覆盖上游修复的全部两个失败点，包括批量删除中已有成功操作后再次失败的情况；写入替换、克隆及日志回放等调用路径均获得保护。日志树原有跳过引用更新的条件保留，未发现相对上游的必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/file.c)) |
+| 回归安全性 | 9 | 成功路径、空洞和 inline extent 的处理条件保持原有语义；新增错误路径采用目标版本已有的事务中止机制，阻止提交不完整状态。源码审核未发现新增功能回归，但一次 PoV 重放尚不足以验证全面的故障注入和正常功能表现。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/file.c)) |
+| 并发与资源安全 | 9 | 失败后仍执行统一的路径释放或解锁；延迟引用分配失败已有局部释放，已入队引用由事务清理机制回收。事务中止状态通过既有同步机制发布，未发现新增泄漏、重复释放或锁失配；并发故障组合尚无运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/file.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

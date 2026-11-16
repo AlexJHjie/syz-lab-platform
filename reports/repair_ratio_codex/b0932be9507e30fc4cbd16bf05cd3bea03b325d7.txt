@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用与清理路径，确认候选补丁的覆盖范围。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是注册失败时局部回滚释放事件对象，最终 `disk_release()` 又通过悬空指针访问并释放它。上游通过调整分配时序、取消局部释放解决；候选补丁释放后置空，使后续检查跳过对象、释放退化为 `kfree(NULL)`，等效消除了该重复释放根因。([github.com](https://github.com/torvalds/linux/commit/99d8690aae4b2f0d1d90075de355ac087f820a66.patch)) |
+| 语义正确性 | 9 | 保留注册返回值及回滚顺序；首次释放后明确表示事件对象已不存在，后续清理可以安全重复执行。虽然释放时点与上游不同，但已核对路径未发现要求失败后的事件对象继续存在的接口契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/block/genhd.c)) |
+| 修复完整性 | 9 | `device_add()` 失败及其后各注册步骤失败均汇入同一事件释放出口，置空统一覆盖这些路径和最终释放回调；不需要事件对象、事件分配失败、正常删除后释放等场景也保持安全，未发现上游所涉必要路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/block/genhd.c)) |
+| 回归安全性 | 9 | 成功注册和事件处理流程不受影响；正常删除仍先阻止事件工作并移出事件链表，再在最终回调中释放。新增置空发生于对象销毁后，未发现相关正常功能、错误返回或资源回收行为发生不利变化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/block/genhd.c)) |
+| 并发与资源安全 | 9 | 失败回滚后，最终回调不再读取已释放对象的 `block` 字段，也不再重复释放；正常销毁仍沿用既有工作取消、链表互斥和引用计数生命周期。置空本身不是并发同步措施，但已核对调用链未发现需要并发执行两次释放的合法场景或新增泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/block/disk-events.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

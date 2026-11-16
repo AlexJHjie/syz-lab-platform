@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明与 diff，并沿目标版本的调用链检查候选补丁的覆盖范围和行为差异。
+
+上游修复与候选补丁的检查条件、位置和返回值一致，差异仅是注释。目前正核对基线中的元数据 inode 初始化和失败清理，确认提前返回能阻止后续使用未初始化的 bmap。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：元数据 inode 必须为普通文件。读取磁盘模式后立即拒绝非普通文件，阻止因跳过 bmap 初始化而在后续查找中使用未初始化锁及空操作指针，直接消除根因。([github.com](https://github.com/torvalds/linux/commit/21a87d88c2253350e115029f14fe2a10a7e6c856.patch)) |
+| 语义正确性 | 10 | 检查条件、执行位置和错误码均与上游一致，仅省略说明性注释。损坏元数据返回 `-EIO`，检查优先于零链接判断；合法元数据仍执行 bmap 初始化，普通用户文件保留原有类型处理。([github.com](https://github.com/torvalds/linux/commit/21a87d88c2253350e115029f14fe2a10a7e6c856.patch)) |
+| 修复完整性 | 10 | 公共读取入口覆盖 DAT、CPFILE、SUFILE 和 IFILE；调用者均检查错误并进入 inode 失败清理，SUFILE 不会继续读取头块。所有非普通文件类型均被拒绝，包括原本仍会初始化 bmap 的目录和符号链接，与上游保护范围一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3800a713b6070d4f03fb43613a7b7d536a99b2b7/fs/nilfs2/dat.c)) |
+| 回归安全性 | 10 | 元数据初始化本来就设定普通文件类型，新增检查符合既有契约；普通文件的权限位不影响类型判断，非元数据 inode 不受限制。结合成功及失败路径核对，候选补丁未引入相对上游的行为差异。([github.com](https://github.com/torvalds/linux/blob/3800a713b6070d4f03fb43613a7b7d536a99b2b7/fs/nilfs2/mdt.c)) |
+| 并发与资源安全 | 10 | 检查发生在新 inode 初始化完成并解锁前；失败沿现有清理路径退出。此时尚未设置 bmap 初始化标志，清理不会调用未初始化的 bmap；元数据缓存和 shadow 引用仍由既有清理逻辑释放，无新增锁或引用操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3800a713b6070d4f03fb43613a7b7d536a99b2b7/fs/nilfs2/dat.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

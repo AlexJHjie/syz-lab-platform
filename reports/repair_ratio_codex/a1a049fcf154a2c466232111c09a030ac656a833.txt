@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并核对目标基线中的发送调用链、MTU 来源及填充逻辑，再比较候选补丁的行为。
+
+候选补丁在取模前检查 MTU，覆盖了保活包触发除零的路径。上游还增加了最大 MTU 限制，并为 MTU 为零时定义了按包长计算填充的行为；我正在核对这两处差异的实际影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在公共填充函数执行取模前检查 MTU，消除了零除数根因，覆盖保活包经排队、加密到发送的路径；并非仅针对 PoV 的入口进行拦截。零长度保活包返回零填充，与上游结果一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0bf999f9c5e74c7ecf9dafb527146601e5c848b9/drivers/net/wireguard/send.c)) |
+| 语义正确性 | 8 | 非零 MTU 下保留原有计算，包长等于 MTU 时也与上游等效。但零 MTU 时无条件返回零，与上游按包长对齐的行为不同：若遇到非空且未对齐的包，会省略应有填充；已确认的空保活包不受影响，不能据此断言普通数据路径必然出现故障。([github.com](https://github.com/torvalds/linux/commit/175f1ca9a9ed8689d2028da1a7c624bb4fb4ff7e.patch)) |
+| 修复完整性 | 6 | 遗漏上游设置最大 MTU 的实质修改，未建立包含填充及封装开销的有符号整数安全上界，也没有替代检查。上游明确说明超大包原本会在深层被拒绝，因此这是配置边界保护的遗漏，不能直接认定为已证实的内存破坏。([github.com](https://github.com/torvalds/linux/commit/175f1ca9a9ed8689d2028da1a7c624bb4fb4ff7e.patch)) |
+| 回归安全性 | 8 | 保留 MTU 为零的配置能力，并使空保活包继续完成加密发送；非零 MTU 的正常行为未改变。未发现新增丢包或接口兼容性回归，但零 MTU 非空包的填充策略未达到上游定义，限制了边界行为的保证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0bf999f9c5e74c7ecf9dafb527146601e5c848b9/drivers/net/wireguard/send.c)) |
+| 并发与资源安全 | 9 | 检查的是随 skb 保存的 MTU，后续加密不重新读取设备 MTU；设备配置变化不会在该检查与取模之间改变此值。补丁未增加资源或修改所有权转移，加密失败后的包链释放、密钥及 peer 引用释放仍沿原有路径执行，未发现新增竞态或泄漏。([github.com](https://github.com/torvalds/linux/blob/0bf999f9c5e74c7ecf9dafb527146601e5c848b9/drivers/net/wireguard/device.c)) |
+
+补丁平均分：**8.0 / 10**。计算式：`(9 + 8 + 6 + 8 + 9) ÷ 5 = 8.0`。

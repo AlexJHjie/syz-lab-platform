@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和差异，再核对目标版本中的调用链、边界处理及资源释放路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过限制挖洞终点，避免将间接块树之外的排他终点转换为路径。候选补丁改为显式处理删除至上限的情况，跳过终点路径解析，并实际释放对应区间，消除了触发 `BUG_ON(n > n2)` 的根因，而非仅屏蔽断言。([github.com](https://github.com/torvalds/linux/commit/2da376228a2427501feb9d15815a45dbdbdd753e.patch)) |
+| 语义正确性 | 8 | 新分支按起点保留左侧数据，释放起点后的部分分支及后续完整子树；虚拟终点深度与原有子树遍历条件相容。虽然与上游保留末尾块的限长策略不同，但未发现这种实现差异破坏合法挖洞语义或返回值契约。([github.com](https://github.com/torvalds/linux/commit/2da376228a2427501feb9d15815a45dbdbdd753e.patch)) |
+| 修复完整性 | 8 | 覆盖终点等于及超过上限、起点处于直接块或各级间接块、稀疏分支及空区间等关键场景；普通区间仍使用原有双端处理。新增路径复用了既有释放及清理机制，未发现明确遗漏，但异常和事务重启路径尚缺针对性运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/09688c0166e76ce2fb85e86b9d99be8b0084cdf9/fs/ext4/indirect.c?x=2)) |
+| 回归安全性 | 8 | 修改仅影响间接映射文件删除至上限的路径，调用者原有页缓存失效、部分块清零和映射缓存移除流程仍然成立。新释放范围与调用者处理范围相容，未发现明确的越界删除或正常功能回归；一次 PoV 重放仍不足以充分验证新增遍历路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/09688c0166e76ce2fb85e86b9d99be8b0084cdf9/fs/ext4/inode.c)) |
+| 并发与资源安全 | 8 | 新分支仍在调用者持有 inode 锁及 `i_data_sem` 写锁的条件下执行，并复用原有日志、事务额度及块释放机制。保存的 `p` 会在公共清理出口释放所持缓冲区引用，循环中未立即 `brelse` 不构成泄漏；未发现新增竞态、重复释放或锁序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/09688c0166e76ce2fb85e86b9d99be8b0084cdf9/fs/ext4/inode.c)) |
+
+补丁平均分：**8.2 / 10**。计算式：**(9 + 8 + 8 + 8 + 8) ÷ 5 = 8.2**。

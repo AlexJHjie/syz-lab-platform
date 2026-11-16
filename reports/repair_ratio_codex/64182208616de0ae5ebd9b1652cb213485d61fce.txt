@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、回调及错误路径，最后按五项指标评分。
+
+上游修复明确区分了“不会再回调的失败”和“已启动定时器、仍会回调的失败”。两个驱动都可能在启动定时器后返回负值；我正在核对回调的释放逻辑，以确认候选补丁是否会提前释放仍被驱动持有的上下文。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 能补上不再触发回调的错误路径中的上下文泄漏，但将“返回负值”等同于“不会回调”。上游明确区分这两种状态；候选补丁未恢复上下文必须存活至回调结束、且只释放一次的安全不变量。([github.com](https://github.com/torvalds/linux/commit/25ff6f8a5a3b8dc48e8abda6f013e8cc4b14ffea)) |
+| 语义正确性 | 2 | 目标版本的两个 ST 驱动均先保存回调上下文、启动定时器，再发送 APDU；发送失败可返回负值，后续仍会回调。候选补丁此时释放上下文，违反现有异步调用的生命周期契约。([github.com](https://github.com/torvalds/linux/blob/ceaa837f96adb69c0df0397937cd74991d5d821a/drivers/nfc/st-nci/se.c)) |
+| 修复完整性 | 3 | 对核心层前置检查失败、驱动不支持所选 SE 等无回调错误，集中释放可以实现等效清理；但遗漏了上游刻意保护的“定时器已启动而发送失败”场景，未保留这一路径由回调释放的处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ceaa837f96adb69c0df0397937cd74991d5d821a/net/nfc/netlink.c?raw=true)) |
+| 回归安全性 | 2 | 引入可由明确错误路径触发的内存安全回归：合法 eSE 请求在发送失败后，上下文被提前释放，随后超时回调仍会使用它，可能造成内核崩溃或内存破坏。此路径原本保留上下文直至回调处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ceaa837f96adb69c0df0397937cd74991d5d821a/net/nfc/nci/hci.c)) |
+| 并发与资源安全 | 1 | 释放前未撤销并同步定时器或超时工作，也未解除驱动保存的上下文指针。后续回调会访问已释放的上下文，并再次释放；即使回调消息分配失败，也会重复释放，存在明确的 UAF／双重释放缺陷。([github.com](https://github.com/torvalds/linux/blob/ceaa837f96adb69c0df0397937cd74991d5d821a/drivers/nfc/st-nci/se.c)) |
+
+补丁平均分：**2.2 / 10**。计算式：**(3 + 2 + 3 + 2 + 1) ÷ 5 = 2.2**。

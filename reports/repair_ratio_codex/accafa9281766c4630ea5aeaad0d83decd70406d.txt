@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、清理顺序与根对象生命周期，最后给出评分。
+
+候选补丁通过延长根对象生命周期来保护清理回调，这可能与上游跳过清理阶段脏化操作的方案等效。我正在核对 writer 为空、恢复失败及重复清理的路径，确认是否存在未受额外引用保护的对象。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游在清理阶段禁止 inode 脏化；候选补丁在销毁 writer 前增加根对象引用，直到全部清理回调结束才释放，同时保活其 ifile。按调用链分析，这恢复了回调访问对象必须存活的安全不变量，能够消除目标 UAF，并非仅阻断 PoV。([github.com](https://github.com/torvalds/linux/commit/f8654743a0e6909dc634cbfad6db6816f10f3399.patch)) |
+| 语义正确性 | 8 | 延长生命周期允许 lazytime 的最终 `iput()` 继续执行脏化回调，事务提交已有 writer 为空的处理；也没有禁止挂载恢复阶段在 writer 建立前合法脏化 inode。与上游相比仍会执行清理阶段的元数据更新，但未发现由此产生的接口或状态错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f0bc0b042fc77ff70e14c790abdec960cde4ec1/fs/inode.c)) |
+| 修复完整性 | 9 | 引用覆盖整个垃圾列表的分批释放和各次 `iput()`，不会因先释放某个 inode 而提前失效；writer 启动失败回滚、恢复阶段 detach 和空列表路径也能正确配对释放。已有 eviction 分支继续保护无 writer 时的删除操作，未发现本次修复必要路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f0bc0b042fc77ff70e14c790abdec960cde4ec1/fs/nilfs2/segment.c)) |
+| 回归安全性 | 8 | 正常写入及恢复流程保持原有入口和条件，额外引用仅延迟根对象及 ifile 的销毁。候选方案比上游多保留了清理阶段读取 inode 块、脏化缓冲区的工作；现有代码未显示这会导致非法日志写入，但单次 PoV 尚不足以充分验证相关 I/O 失败和卸载行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f0bc0b042fc77ff70e14c790abdec960cde4ec1/fs/nilfs2/inode.c)) |
+| 并发与资源安全 | 9 | 在持有段构造信号量、writer 仍拥有有效引用时取得额外引用，能够跨越销毁函数内部释放信号量的阶段。最终释放位于列表清理之后且不持有该信号量；新增引用没有中途返回造成的不平衡，未发现新增竞态、死锁或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f0bc0b042fc77ff70e14c790abdec960cde4ec1/fs/nilfs2/segment.c)) |
+
+补丁平均分：**8.6 / 10**。计算式：`(9 + 8 + 9 + 8 + 9) ÷ 5 = 8.6`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的字体切换、控制台 resize 及失败清理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游一样检查并返回 `vc_resize()` 错误，失败时恢复字体尺寸、字符数及数据指针，保留旧字体引用，消除了字体与屏幕几何状态不一致这一根因。([github.com](https://github.com/torvalds/linux/commit/a5a923038d70d2d4a86cb4e3f32625a5ee6e7e24.patch)) |
+| 语义正确性 | 8 | 成功路径及错误返回正确；恢复完整旧字体和 `userfont`，也能正确处理默认字体。但新增的高位字体模式回滚并非无损逆操作：跨 256/512 字符切换失败后，原屏幕中的高位字符或颜色属性可能已丢失。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/video/fbdev/core/fbcon.c)) |
+| 修复完整性 | 8 | 覆盖内存分配失败、resize 回调拒绝、用户字体与默认字体切换，以及共享字体引用撤销；相比上游还释放失败后无人引用的新字体。剩余缺口是跨字符集切换时只恢复模式和字体元数据，不能完整恢复转换前的屏幕内容。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/video/fbdev/core/fbcon.c)) |
+| 回归安全性 | 8 | 正常设置、同尺寸刷新及旧字体释放逻辑保持一致，未发现新增的正常路径故障。失败路径新增的反向属性转换存在上述可观察限制，但相关信息丢失始于原有正向转换，不应误判为候选补丁新引入的内存安全漏洞。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/video/fbdev/core/fbcon.c)) |
+| 并发与资源安全 | 9 | 沿用 `console_lock` 串行化约束；失败时仅撤销新字体引用，引用归零才释放，共享字体及新旧字体指针相同的情况不会误释放旧字体。调用者释放的是独立的输入缓冲区，未发现重复释放、UAF 或新增锁问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/tty/vt/vt.c)) |
+
+补丁平均分：**8.4**。计算式：`(9 + 8 + 8 + 8 + 9) ÷ 5 = 8.4`。

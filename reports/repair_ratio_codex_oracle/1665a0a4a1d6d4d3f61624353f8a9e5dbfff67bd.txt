@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、回调及错误清理路径，最后按指定格式评分。
+
+上游修复同时处理了两类问题：获取锁时未禁用 BH，以及持有自旋锁时调用可能睡眠的 UDP 初始化操作。候选补丁只处理了前者；我正在核对错误释放路径，确认其影响范围。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | `_bh` 锁修复了持锁时被软中断打断所致的死锁问题，但仍在写自旋锁内调用 `setup_udp_tunnel_sock()`，可进入可能睡眠的静态键启用路径；上游明确修复的另一项根因仍然存在。([github.com](https://github.com/torvalds/linux/commit/af295e854a4e3813ffbdef26dbb6a4d6226c3ea1.patch)) |
+| 语义正确性 | 3 | 保留了 socket 校验、重复绑定拒绝及原有返回值，但 UDP 封装尚未启用时，初始化仍可能在持锁且禁用 BH 的上下文中获取 CPU 热插拔读锁及互斥锁，违反原子上下文不得睡眠的契约，合法注册操作也可触发。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/81ac25651a62c958bb0e074e0d4e25060ea557dd/net/l2tp/l2tp_core.c)) |
+| 修复完整性 | 3 | 未实现上游缩小临界区及在释放 socket 前解锁的保护，遗漏 UDP 初始化和注册失败清理路径。候选在重复 tunnel ID 失败前尚未设置 `sk_user_data`，因此不需要照搬上游清空指针的回滚；这一实现差异本身不扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/81ac25651a62c958bb0e074e0d4e25060ea557dd/net/l2tp/l2tp_core.c)) |
+| 回归安全性 | 7 | `_bh` 加锁、解锁配对，保留了 IP／UDP 分支、重复操作检查及引用增减顺序，未发现独立于上述修复遗漏的新增功能错误。但禁用 BH 的范围仍覆盖整个注册和失败释放过程，未达到上游短临界区的质量。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/81ac25651a62c958bb0e074e0d4e25060ea557dd/net/l2tp/l2tp_core.c)) |
+| 并发与资源安全 | 3 | 改善了软中断互斥，也保留了同一 socket 校验与绑定的串行化；但持自旋锁进入可睡眠调用的问题仍在，错误路径也仍先释放 socket 再访问其锁，未恢复上游要求的解锁与资源释放顺序。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/81ac25651a62c958bb0e074e0d4e25060ea557dd/net/l2tp/l2tp_core.c)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(3 + 3 + 3 + 7 + 3) ÷ 5 = 3.8`。

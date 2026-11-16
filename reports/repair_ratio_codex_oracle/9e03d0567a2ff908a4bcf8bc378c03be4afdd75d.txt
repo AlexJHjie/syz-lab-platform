@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、inode 状态与清理路径，最后按指定格式评分。
+
+已读到上游提交的完整说明和 diff：候选补丁与上游采用相同的前置检查和错误返回，仅注释与日志措辞不同。目标版本源码的后续读取多次超时，我会继续尝试镜像，核实调用者的错误处理和资源清理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：在调用 `ext4_iget()` 前拒绝 EA inode 与父 inode 同号，直接消除销毁路径等待自身 `I_FREEING` 状态解除的死锁根因；检查不依赖当前状态，亦非仅针对 PoV。([github.com](https://github.com/torvalds/linux/commit/0f7bfd6f8164be32dbbdf36aa1e5d00485c53cd7.patch)) |
+| 语义正确性 | 10 | 检查位置、条件、错误报告机制及 `-EFSCORRUPTED` 返回值均与上游等效。读取和修改路径能按原有错误分支处理失败；仅日志与注释措辞不同，不影响接口语义。([github.com](https://github.com/torvalds/linux/commit/0f7bfd6f8164be32dbbdf36aa1e5d00485c53cd7.patch)) |
+| 修复完整性 | 10 | 公共入口覆盖属性读取、替换、共享块处理、批量增减引用及增引用失败回滚，也覆盖 inode 内属性和外部属性块的删除清理。重复遇到自引用均在获取 inode 前失败，保留原有事务重启及防止重复减引用的处理，与上游无实质遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/512dee0c00ad/fs/ext4/xattr.c)) |
+| 回归安全性 | 9 | 合法的不同 inode 路径保持原行为；新增拒绝条件与上游一致，错误分支沿用现有清理流程，未发现实质回归。源码核对支持行为等效，但现有一次 PoV 重放尚未验证合法属性操作及多种文件系统错误策略下的运行表现。([github.com](https://github.com/torvalds/linux/commit/0f7bfd6f8164be32dbbdf36aa1e5d00485c53cd7.patch)) |
+| 并发与资源安全 | 10 | 自引用检查发生在获取引用、加锁及修改 EA inode 状态之前，避免进入等待自身释放的路径。失败时未新增资源需要释放；批量处理不会将获取失败的对象加入延迟释放数组，既有引用释放与回滚配对保持完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/512dee0c00ad/fs/inode.c)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

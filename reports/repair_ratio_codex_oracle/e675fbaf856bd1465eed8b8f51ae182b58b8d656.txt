@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 将失败清理移至命名空间写锁释放之前，确保共享状态检查与组 ID 释放期间不会并发发生传播类型转换，消除上游指出的竞态，恢复相同安全不变量。([github.com](https://github.com/torvalds/linux/commit/cb2239c198ad9fbd5aced22cf93e45562da781eb.patch)) |
+| 语义正确性 | 10 | 保留原有返回值、准备与提交顺序，以及仅在传播属性操作失败时清理的条件；成功操作及不修改传播属性的操作语义保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+| 修复完整性 | 10 | 覆盖挂载有效性检查失败、命名空间检查失败及属性准备失败汇入的统一清理出口，包括递归子树；组 ID 分配中途失败原本就在锁内回滚，候选补丁保留该保护，与上游覆盖范围一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+| 回归安全性 | 10 | 仅将已有失败清理纳入原有锁区间，保持正常提交、写者解阻塞及后续引用释放流程；结合目标版本调用链，未发现本次修改引入功能、兼容性或资源耗尽问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+| 并发与资源安全 | 10 | 清理时仍先释放挂载哈希锁，再在命名空间写锁内遍历并释放组 ID，与传播状态转换互斥；锁配对保持完整，阻止状态变化与 ID 释放交错导致的错误释放，未新增锁顺序或引用生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

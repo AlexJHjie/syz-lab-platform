@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中的接收路径、回调和 skb 生命周期，最后按五项指标评分。
+已读取上游完整补丁：它在无接收回调时跳转到公共释放分支，并修正了一处注释。候选补丁也补上了释放；我正在核对两种释放方式在 REG_IN 管道及中断上下文中的语义差异。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 无 RX 回调时补充释放 skb，消除了上游指出的所有权无人接管导致的泄漏，恢复“释放或交由回调管理”的安全不变量。([github.com](https://github.com/torvalds/linux/commit/9b25e3985477ac3f02eca5fc1e0cc6850a3f7e69.patch)) |
+| 语义正确性 | 8 | 内存释放语义正确，但与上游存在可观察差异：上游对 REG_IN 使用 `kfree_skb()`；候选统一使用 `dev_kfree_skb_any()`，在目标版本非硬中断且中断开启时最终调用 `consume_skb()`，使丢弃事件记录为消费事件，影响丢包跟踪。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/drivers/net/wireless/ath/ath9k/htc_hst.c?x=1)) |
+| 修复完整性 | 10 | 覆盖数据接收和 REG_IN 接收中所有到达无回调分支的 skb；逐包处理及后续重新分配、提交失败清理均无新增释放遗漏。上游另一项修改仅为注释语法修正，未合入不影响修复覆盖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/drivers/net/wireless/ath/ath9k/hif_usb.c?x=1)) |
+| 回归安全性 | 9 | 有回调时的交接、控制消息处理及原有异常路径均保持原行为；已确认的差异局限于 REG_IN 特定上下文的释放时机和跟踪事件，未发现新增正常收包功能错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/drivers/net/wireless/ath/ath9k/htc_hst.c?x=1)) |
+| 并发与资源安全 | 10 | 新增释放与回调交接互斥，调用者交接后不再使用该 skb；释放辅助函数按上下文直接释放或通过软中断队列回收，并正确处理引用计数。相关调用链未出现新增 UAF、重复释放或锁依赖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/drivers/net/wireless/ath/ath9k/hif_usb.c?x=1)) |
+
+补丁平均分：**9.4**，计算式：**(10 + 8 + 10 + 9 + 10) ÷ 5 = 9.4**。

@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 在统一准备阶段拒绝 IOPOLL 环上的 MSG_RING，能够使该类请求无法进入错误的轮询路径，保护不限于单次 PoV。但上游通过完成后释放并清空文件指针，恢复“消息请求不得参与 I/O 轮询”的不变量，同时保留合法通信；候选补丁以禁用功能实现规避，未达到同等修复质量。([github.com](https://github.com/torvalds/linux/commit/aa184e8671f0f911fc2fb3f68cd506e4d7838faa.patch)) |
+| 语义正确性 | 3 | 上游明确支持从 IOPOLL 环发送消息。候选补丁将合法请求直接变为 `-EINVAL`，目标环不再收到消息 CQE；准备阶段失败还会触发链式请求的失败处理，包括使已有硬链接链头失败，改变正常操作语义。([github.com](https://github.com/torvalds/linux/commit/aa184e8671f0f911fc2fb3f68cd506e4d7838faa)) |
+| 修复完整性 | 5 | 统一准备检查覆盖普通提交、异步及链接请求，成功发送和发送失败后误入轮询的场景均被提前阻断，不能认定仍有这些路径的漏洞遗漏。但未实现上游在保留消息执行及其错误结果的同时安全完成、释放文件并排除轮询的完整行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/42226c989789d8da4af1de0c31070c96726d990c/fs/io_uring.c)) |
+| 回归安全性 | 3 | 确认引入 IOPOLL 环消息发送功能回归，并可连带取消同链中的合法操作；独立请求准备失败还可能使本批后续 SQE 暂停提交，除非启用 `IORING_SETUP_SUBMIT_ALL`。这些均是新增拒绝合法请求的实际影响。([github.com](https://github.com/torvalds/linux/commit/aa184e8671f0f911fc2fb3f68cd506e4d7838faa)) |
+| 并发与资源安全 | 8 | 拒绝发生在目标文件引用获取之前，此时 `req->file` 已初始化为空；失败请求进入既有完成和清理流程，不会加入 IOPOLL 列表。根据所查路径，未发现新增锁、引用计数、重复释放或泄漏问题；缺少运行时并发验证，不给满分。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/42226c989789d8da4af1de0c31070c96726d990c/fs/io_uring.c)) |
+
+补丁平均分：**5.0 / 10**。计算式：`(6 + 3 + 5 + 3 + 8) ÷ 5 = 5.0`。

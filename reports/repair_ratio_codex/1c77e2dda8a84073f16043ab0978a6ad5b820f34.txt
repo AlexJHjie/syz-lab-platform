@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，再核对目标版本的发送路径和相关头部处理，确认候选补丁的覆盖范围及行为差异。
+
+上游只新增了 MAC 头重置；候选补丁将它提前到了控制块清零之前。还需核对两处位置之间是否存在移动数据或重分配缓冲区的操作，才能判断提前重置是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 在发送入口、首次使用 MAC 头之前重置其偏移，消除了调用者未初始化或遗留错误偏移导致的越界访问根因，与上游恢复相同的安全不变量，覆盖 RAW socket 绕过 qdisc 的触发场景。([github.com](https://github.com/torvalds/linux/commit/9114daa825fc3f335f9bea3313ce667090187280.patch)) |
+| 语义正确性 | 9 | 重置位置虽早于上游，但中间的控制块清零和发送时间更新不改变数据位置；VLAN 解析可能触发的缓冲区重分配会保留 MAC 头的相对位置，因此首次读取时与上游等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/903b77c631673eeec9e9114e9524171cdf9a2646/net/batman-adv/soft-interface.c)) |
+| 修复完整性 | 9 | 重置位于所有有效发送分支的共同入口，保护后续 VLAN、桥环路避免、广播、单播及网关路径；非活动状态直接释放报文，无需读取 MAC 头。未发现上游已保护而候选遗漏的路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/903b77c631673eeec9e9114e9524171cdf9a2646/net/batman-adv/soft-interface.c)) |
+| 回归安全性 | 9 | 正常报文仍以当前数据起点作为以太网头，重复重置具有幂等性；提前执行不改变报文内容、协议过滤、发送返回值或错误清理行为。源码比较未发现实质性回归，但一次 PoV 重放不足以构成全面动态验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/903b77c631673eeec9e9114e9524171cdf9a2646/include/linux/skbuff.h)) |
+| 并发与资源安全 | 9 | 新增操作仅更新当前 skb 的头部偏移，不分配资源或改变锁、引用计数及所有权；数据缓冲区重分配会维护该偏移，原有释放及引用归还路径保持有效，未发现新增竞态、UAF 或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/903b77c631673eeec9e9114e9524171cdf9a2646/include/linux/skbuff.h)) |
+
+补丁平均分 =（9 + 9 + 9 + 9 + 9）÷ 5 = **9.0 分**。

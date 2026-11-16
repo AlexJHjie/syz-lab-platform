@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，再核对目标版本中的调用路径及边界行为，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：在 `snto32()` 内将超过 32 的位宽限制为 32，使其进入直接类型转换分支，消除超大位宽导致的越界移位，而非仅阻断 PoV。([github.com](https://github.com/torvalds/linux/commit/ec61b41918587be530398b0d1c9a0d16619397e5.patch)) |
+| 语义正确性 | 10 | 保留零值、零位宽及 1–32 位输入的原有行为；超过 32 位时按有符号 32 位解释，与上游语义及字段提取函数已有的 32 位截取行为一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4bbf3422df78/drivers/hid/hid-core.c)) |
+| 修复完整性 | 10 | 检查位于公共转换函数内部，覆盖报文解析、导出的 `hid_snto32()` 包装及字段设置中的转换调用；输入报告、特征报告、数组字段和变量字段均获得相同保护。重复调用无需依赖额外状态，也未新增失败或回滚分支。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4bbf3422df78/drivers/hid/hid-core.c)) |
+| 回归安全性 | 10 | 候选与上游的实质修改完全等效，仅有空行差异。正常位宽下的返回值、字段偏移、事件处理顺序及状态更新均保持原样，没有新增拒绝合法报告或改变清理流程的路径。([github.com](https://github.com/torvalds/linux/commit/ec61b41918587be530398b0d1c9a0d16619397e5.patch)) |
+| 并发与资源安全 | 10 | 修改仅作用于按值传入的局部参数，不涉及共享状态、内存分配、引用计数或对象生命周期；现有输入锁及退出解锁路径保持不变，未引入竞态、死锁或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4bbf3422df78/drivers/hid/hid-core.c)) |
+
+补丁平均分 =（10 + 10 + 10 + 10 + 10）÷ 5 = **10.0**。

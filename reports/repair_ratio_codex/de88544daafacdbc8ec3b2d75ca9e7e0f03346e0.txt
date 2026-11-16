@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再对照目标版本的调用链和状态处理，检查候选补丁的覆盖范围与回归风险。
+
+已读取上游完整补丁：上游在发送过数据后拒绝整个 `TCP_REPAIR_OPTIONS` 请求；候选补丁只在启用 SACK 前清除 Reno 的重复 ACK 计数。我正在核对重复设置、选项列表中途失败，以及其他协商参数仍可修改的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 6 | 在首次从非 SACK 切换到 SACK 前清零 `sacked_out`，确实消除了将 Reno 重复 ACK 计数误作 SACK 计数、随后超时标记丢包导致重复计数的问题。但仍允许发送数据后修改连接协商参数，未完整恢复上游通过入口限制建立的安全边界。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/75acfdb6fd922598a408a0d864486aeb167c1a97/net/ipv4/tcp_input.c)) |
+| 语义正确性 | 4 | 上游要求发送过数据后返回 `-EPERM`，候选仍可成功并修改状态；包括数据已全部确认、当前无在途包的情况。窗口缩放参数也仍可修改，而后续 ACK 的窗口解释直接使用该参数，不能视为与上游等效。([github.com](https://github.com/torvalds/linux/commit/0c175da7b0378445f5ef53904247cfbfb87e0b78.patch)) |
+| 修复完整性 | 4 | 仅保护 SACK 启用分支，遗漏上游统一禁止的 MSS、窗口缩放和时间戳修改。发送数据后的多选项请求仍逐项生效，后续项校验或复制失败时，前面的修改不会回滚；上游则在进入解析前拒绝，避免这些部分状态变更。([github.com](https://github.com/torvalds/linux/commit/0c175da7b0378445f5ef53904247cfbfb87e0b78.patch)) |
+| 回归安全性 | 8 | 对上游允许的发送前恢复路径，新增清零不会丢失已发送数据的重复 ACK 信息；重复设置 SACK 时，条件已不成立，不会误清真实 SACK 计数。未发现新增正常功能回归，但其保留的发送后修改路径仍存在上述修复遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/75acfdb6fd922598a408a0d864486aeb167c1a97/include/net/tcp.h?raw=true)) |
+| 并发与资源安全 | 8 | 清零与启用 SACK 均位于现有 socket 锁保护范围内，没有新增解锁窗口、分配释放或引用计数操作；重复调用也不会清除已有 SACK 记账。未发现该修改引入竞态、死锁、UAF 或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/75acfdb6fd922598a408a0d864486aeb167c1a97/net/ipv4/tcp.c)) |
+
+补丁平均分：**6.0 / 10**。计算式：`(6 + 4 + 4 + 8 + 8) ÷ 5 = 6.0`。

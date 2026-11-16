@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复针对绑定失败后不会调用 `unbind`、提前增加的引用无法释放所造成的泄漏。候选补丁在事件入队失败时撤销该引用，并清空 gadget 私有数据，与上游“入队成功后才增加引用”恢复相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/83e30f2bf86ef7c38fbd476ed81a88522b620628.patch)) |
+| 语义正确性 | 9 | 保留事件入队的返回值、失败状态更新及成功绑定行为；失败时先清空私有数据再释放临时引用，返回后的引用状态与上游一致。未发现该实现差异改变相关接口的可观察行为。([github.com](https://github.com/torvalds/linux/commit/83e30f2bf86ef7c38fbd476ed81a88522b620628.patch)) |
+| 修复完整性 | 9 | 覆盖事件分配失败和队列已满两种入队失败条件；绑定成功后的 UDC 启动失败仍由 `unbind` 撤销引用，正常解绑亦保持配对。注册失败后的关闭路径能够最终进入 `dev_free`，释放请求及关联资源，未发现上游修复范围内的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c7873e3364570ec89343ff4877e0f27a7b21a61/drivers/usb/gadget/legacy/raw_gadget.c)) |
+| 回归安全性 | 9 | 成功路径保持原有操作；新增回滚仅作用于绑定失败分支，而 UDC 核心在该分支不会再次调用 `unbind`，因此不会因新增 `kref_put` 导致重复释放。未发现本次修改引入正常功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c7873e3364570ec89343ff4877e0f27a7b21a61/drivers/usb/gadget/udc/core.c)) |
+| 并发与资源安全 | 9 | 失败分支撤销的是本次绑定增加的引用，打开文件持有的基础引用仍保护对象；成功分支继续由解绑释放绑定引用。结合注册、关闭及 UDC 回滚流程，未发现新增的提前释放、引用泄漏或锁顺序问题；结论依据源码路径审核，未将单次 PoV 通过视为全面并发验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c7873e3364570ec89343ff4877e0f27a7b21a61/drivers/usb/gadget/legacy/raw_gadget.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

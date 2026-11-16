@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、引用计数及失败清理路径。
+
+上游的完整 diff 与候选补丁一致，都是在哈希锁内为复用节点补取引用。目标版本源码也确认了成功返回和错误清理中的引用配对；我会继续核对分配、写回及节点释放路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：在创建过程中发现已有节点时，先取得引用再解锁、等待和返回，消除返回节点却未持有引用、随后释放触发引用计数错误的根因。([github.com](https://github.com/torvalds/linux/commit/a9dc087fd3c484fd1ed18c5efb290efaaf44ce03.patch)) |
+| 语义正确性 | 10 | 补取引用的位置与正常哈希命中路径一致；保留初始化等待、错误状态检查及返回值语义，成功返回后的释放和错误分支中的释放均有对应引用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/97ee9d1c16963375eefdf964c429897d27e28956/fs/hfs/bnode.c)) |
+| 修复完整性 | 10 | 候选补丁包含上游完整的实质修改。共同创建入口中的复用分支得到保护，涵盖节点初始化完成前后的命中，以及初始化失败后调用者释放引用的场景；未发现相对上游的遗漏。([github.com](https://github.com/torvalds/linux/commit/a9dc087fd3c484fd1ed18c5efb290efaaf44ce03.patch)) |
+| 回归安全性 | 9 | 新增引用仅用于复用已有节点的分支，与后续释放配对；新节点分配、临时对象释放、节点内容及错误返回行为均保持原有语义。源码审核未发现新增泄漏或功能回归，但单次 PoV 重放不足以充分验证运行时兼容性。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/97ee9d1c16963375eefdf964c429897d27e28956/fs/hfs/bnode.c)) |
+| 并发与资源安全 | 9 | 在 `hash_lock` 内取得引用，避免查找到节点后尚未持有引用便解锁的生命周期窗口；等待仍在解锁后进行，并与最终释放时使用同一锁的机制配合。相关引用配对已从源码核对，但缺少并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/97ee9d1c16963375eefdf964c429897d27e28956/fs/hfs/bnode.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：**（10 + 10 + 10 + 9 + 9）÷ 5 = 9.6**。

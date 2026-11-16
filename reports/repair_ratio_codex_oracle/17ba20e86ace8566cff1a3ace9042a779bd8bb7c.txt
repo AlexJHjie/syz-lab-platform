@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的读取、回调和设备移除路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对的是设备缺熵时，清理等待未完成请求，导致熵源切换挂起。候选补丁将请求缓冲区改为驱动私有内存，并删除清理等待，既消除了该阻塞点，也避免未完成请求继续写入核心共用缓冲区，恢复了关键安全不变量。([github.com](https://github.com/torvalds/linux/commit/2bb31abdbe55742c89f4dc0cc26fcbc8467364f6.patch)) |
+| 语义正确性 | 9 | 复制长度受调用方容量和实际完成长度共同限制，返回值与复制量一致。与上游循环填满请求不同，候选允许短读；核心接口允许返回部分数据，实际调用者也能处理。未发现该实现差异造成接口违约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2bb31abdbe55742c89f4dc0cc26fcbc8467364f6/drivers/char/hw_random/virtio-rng.c)) |
+| 修复完整性 | 9 | 非阻塞提交、信号中断及切换后重新选中均保留未完成请求的 `busy` 状态，后续读取可以等待并复制原请求结果。目标版本仅在引用归零后调用清理，因此删除清理回调不会遗漏正在执行的读取者；候选也不产生上游新增的清理唤醒，故无需配套处理该人为唤醒的零数据分支。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8e6dfc64f6135d1b6c5215c14cd30b9b60a0008/drivers/char/hw_random/virtio-rng.c)) |
+| 回归安全性 | 9 | 内部缓冲区隔离了核心的两种接收缓冲区，切换时继续保留请求也不会污染其他熵源的数据。单次返回量可能小于上游实现，但核心按实际长度消费并继续读取；未发现相关正常功能或兼容性遭到实质破坏。([github.com](https://github.com/torvalds/linux/commit/bf3175bc50a3754dc427e2f5046e17a9fafc8be7)) |
+| 并发与资源安全 | 9 | 核心读取互斥锁继续串行化读取，完成量继续承担回调至读取方的同步；信号中断不会重复提交仍在途的缓冲区。移除路径仍先唤醒读取、复位设备，再等待核心引用退出、删除队列并释放私有内存，未发现本补丁新增的 UAF、重复释放或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8e6dfc64f6135d1b6c5215c14cd30b9b60a0008/drivers/char/hw_random/virtio-rng.c)) |
+
+补丁平均分：**9.0**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

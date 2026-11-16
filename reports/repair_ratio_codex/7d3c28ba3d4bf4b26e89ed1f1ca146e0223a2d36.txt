@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游明确指出根因是最终回收回调遗漏释放 watch 本体。候选补丁在同一位置补充 `kfree(watch)`，恢复对象最终释放的不变量，实质修复与上游一致。([github.com](https://github.com/torvalds/linux/commit/3d8dcf278b1ee1eff1e90be848fa2237db4c07a7.patch)) |
+| 语义正确性 | 10 | 先释放队列引用、扣减用户 watch 计数并释放凭据，再释放本体，顺序正确；对象释放后没有继续访问，原有返回值、通知和状态转换得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/kernel/watch_queue.c)) |
+| 修复完整性 | 10 | 主动移除、对象销毁时批量移除及队列清理均通过最后一次引用释放进入该回调，因此统一获得修复；重复添加、配额超限等失败分支仍由调用者直接释放未挂接对象，不会与新增释放重叠。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/kernel/watch_queue.c)) |
+| 回归安全性 | 10 | 已核对成功挂接后的所有权转移及失败清理：成功时调用者清空局部指针，失败时直接释放。新增释放仅发生于已结束生命周期的对象，不改变合法监视操作和错误处理，也不会造成双重释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/security/keys/keyctl.c)) |
+| 并发与资源安全 | 10 | 保留引用计数归零后通过 `call_rcu()` 延迟回收的机制；移除与队列清理通过锁和链表状态检查分别交还引用，释放回调在 RCU 宽限期后才释放本体，覆盖相关并发读者与生命周期要求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/kernel/watch_queue.c)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

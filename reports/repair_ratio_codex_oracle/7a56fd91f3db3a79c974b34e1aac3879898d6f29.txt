@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，再核对目标版本中的调用链、回调及回滚路径，最后按指定格式评分。
+
+候选补丁已修正 NAT 注册接口不匹配的问题；其启用路径直接调用底层助手，因此无需照搬上游提前清除 DORMANT 标志的改动。但同一事务内重复设置 dormant 时，候选补丁缺少上游的状态检查，会重复注销同一条链。我正在核对这对 NAT 共享资源计数的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 已修正表启停绕过链类型回调、错误使用原始 hook 接口的根因，NAT 注册与注销能够配对。但未完整恢复上游提供的状态保护，重复停用仍会破坏注册状态与资源计数的一致性。([github.com](https://github.com/torvalds/linux/commit/1e9451cbda456a170518b2bfd643e2cb980880bf.patch)) |
+| 语义正确性 | 4 | 启用助手不检查 DORMANT，因此保留“成功后清除标志”的时序可以正常启用，不能因未照搬上游而扣分。但同一事务两次设置 dormant 都会生成更新记录；提交时第二次仍执行注销，不具备上游通过 DORMANT 检查实现的幂等语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0aea6d5c5be33ce94c16f9ab2f64de1f481f424b/net/netfilter/nf_tables_api.c)) |
+| 修复完整性 | 4 | 覆盖了普通链、NAT 回调、NETDEV 分支，以及部分启用失败后的配对回滚；遗漏同一事务重复停用的必要状态保护。上游第二次停用会跳过已休眠表，候选补丁直接调用无状态检查的助手，缺少等效机制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0aea6d5c5be33ce94c16f9ab2f64de1f481f424b/net/netfilter/nf_tables_api.c)) |
+| 回归安全性 | 3 | 重复注销 NAT 链会额外递减该协议族共享的 `users`。若另一表仍有同族、同 hook 的活动 NAT 链，计数可能提前归零，撤销其仍需使用的共享 hooks，导致其他表的正常 NAT 功能失效；这是源码可推导的实质回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0aea6d5c5be33ce94c16f9ab2f64de1f481f424b/net/netfilter/nf_nat_core.c)) |
+| 并发与资源安全 | 2 | 现有互斥锁不能阻止串行重复注销造成的生命周期错误。若另有同族、不同 hook 的 NAT 链保持活动，首次注销可使目标 hook 的 entries 变为 NULL，而共享 `users` 仍非零；第二次注销会将 NULL 传入删除路径并解引用，可导致内核崩溃。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0aea6d5c5be33ce94c16f9ab2f64de1f481f424b/net/netfilter/nf_nat_core.c)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(6 + 4 + 4 + 3 + 2) ÷ 5 = 3.8`。

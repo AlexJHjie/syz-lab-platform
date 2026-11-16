@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的读写路径、锁和资源生命周期，最后按五项指标评分。
+
+已确认候选补丁保护了两个 smackfs 读取接口，但目标版本的网络收包路径也会在 RCU 读侧访问同一类别位图，且不获取新增的互斥锁。我会继续核对迭代结束和重试时的解锁行为，区分修复遗漏与新增回归。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 上游在发布新位图后等待 RCU 宽限期，再释放旧位图，保证已有读者访问结束。候选仅使两个 smackfs 读取接口与写者互斥，写侧仍先立即释放旧位图；其他 RCU 读者的 UAF 根因仍然存在。([github.com](https://github.com/torvalds/linux/commit/0817534ff9ea809fac1322c5c8c574be8483ea57.patch)) |
+| 语义正确性 | 6 | 对受保护的 cipso、cipso2 读取，新增锁位于进入 RCU 读侧之前，退出时先结束 RCU 读侧再解锁，保留原有输出和写入返回值。但未恢复网络标签转换所需的有效对象访问语义，并发更新时仍可能访问已释放的类别位图。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smackfs.c)) |
+| 修复完整性 | 3 | 覆盖两个文件读取接口，却遗漏收包及连接请求等经 `smack_from_netlbl()` → `smack_from_secattr()` 遍历共享位图的路径。这些路径只使用 RCU，不获取候选新增的互斥锁，因此与上游保护范围不等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smackfs.c)) |
+| 回归安全性 | 8 | 未发现新增的明确功能错误：两个读取接口均接入对应解锁回调，写入校验、失败退出、缓存失效和释放逻辑保持原样。新增全局互斥使文件读取之间及读写之间串行化，但现有证据不足以认定其造成实质性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smackfs.c)) |
+| 并发与资源安全 | 2 | 存在明确的残留生命周期缺陷：网络读者遍历类别位图期间，写者仍可调用最终执行 `kfree()` 的 `netlbl_catmap_free()`。新增互斥锁不约束该读者，无法替代上游的 RCU 延迟释放，仍可导致 UAF。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smack_lsm.c)) |
+
+补丁平均分：**4.4 / 10**。计算式：**(3 + 6 + 3 + 8 + 2) ÷ 5 = 4.4**。

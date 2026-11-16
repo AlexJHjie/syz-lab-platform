@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本的相关源码核对候选补丁的覆盖范围和行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游根因是 CCM 接收 IV 仅分配 12 字节，却按 AEAD 的 16 字节长度复制，造成越界读取。候选补丁按 `salt_size + iv_size` 复制，与实际分配长度一致，恢复了上游要求的内存边界不变量；加法顺序不影响语义。([github.com](https://github.com/torvalds/linux/commit/9381fe8c849cfbe50245ac01fc077554f6eaa0e2.patch)) |
+| 语义正确性 | 10 | 保留 CCM 首字节及 IV 偏移处理，正确复制协议要求的 12 字节 nonce，并保持后续序列号异或逻辑。TLS 1.2 的显式 IV 分支和 ChaCha20 的完整 IV 复制行为均得到保留，与上游修复等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?x=1)) |
+| 修复完整性 | 10 | 修改位于共用解密函数，覆盖普通接收、splice 接收及 `decrypt_skb` 入口，也覆盖原地解密、零拷贝和回退路径。同步与异步提交之前均执行修正后的复制；重复记录处理、序列号更新及错误清理没有新增遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?x=1)) |
+| 回归安全性 | 9 | 各受影响密码套件的协议 IV 长度均与分配一致；目标缓冲区仍按 AEAD 所需长度分配，未破坏 CCM 格式处理。源码核对未发现功能或兼容性回归，但一次 PoV 重放尚不能替代各密码套件的功能回归验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?x=1)) |
+| 并发与资源安全 | 9 | 修正了越界读取，且没有改变共享状态更新、异步请求所有权、完成计数或页引用释放流程；请求内 IV 缓冲区仍存活至解密完成。静态核对未发现新增竞态、UAF 或泄漏，运行时并发验证仍有限。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?x=1)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

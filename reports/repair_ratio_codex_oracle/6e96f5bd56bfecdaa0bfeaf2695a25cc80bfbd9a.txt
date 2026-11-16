@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，并核对目标基线中的添加、淘汰及清理路径，再按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：强制替换且无可复用项时，将仍为 `-1` 的索引设为 `0`，避免元素寻址、扩展清理及位图更新使用非法索引，直接消除根因。([github.com](https://github.com/torvalds/linux/commit/8af1c6fbd9239877998c7f5a591cb2c88d41fb66.patch)) |
+| 语义正确性 | 9 | 在目标基线中，保留优先复用已删除或超时槽位的规则；仅在未找到可复用项时选择桶首项。重复添加的返回值、扩展覆盖、旧项清理及元素计数增减均沿原有正确路径执行，与上游语义一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d5d359b0ac3ffc319ca93c46a4cfd87093759ad6/net/netfilter/ipset/ip_set_hash_gen.h?x=1)) |
+| 修复完整性 | 9 | 修改位于共享添加实现，覆盖用户态、内核态及批量操作中的相关调用；已核对空桶拒绝、删除槽位复用、超时复用、重复添加和扩容失败路径，未发现遗漏上游必要保护的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d5d359b0ac3ffc319ca93c46a4cfd87093759ad6/net/netfilter/ipset/ip_set_hash_gen.h?x=1)) |
+| 回归安全性 | 9 | 条件赋值不会覆盖已经选定的有效索引，也不改变普通插入、容量限制、分配失败和扩容重试行为。强制替换继续完成旧项前缀记账及扩展销毁，再初始化新项，未发现本次修改引入的功能或资源回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d5d359b0ac3ffc319ca93c46a4cfd87093759ad6/net/netfilter/ipset/ip_set_hash_gen.h?x=1)) |
+| 并发与资源安全 | 9 | 目标基线的用户态和内核态写入均受集合锁保护；补丁只修正局部索引，保留原有内存屏障、RCU 发布和延迟释放机制，并使旧项资源清理作用于有效槽位。源码核查未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d5d359b0ac3ffc319ca93c46a4cfd87093759ad6/net/netfilter/ipset/ip_set_core.c)) |
+
+补丁平均分：**9.2 / 10**。计算式：`(10 + 9 + 9 + 9 + 9) ÷ 5 = 9.2`。

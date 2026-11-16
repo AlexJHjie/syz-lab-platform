@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并核对目标基线中的队列操作、锁及清理路径，再对候选补丁评分。
+
+已读完上游完整 diff。候选补丁通过给取消路径补上外层锁，使其与发送、工作线程和退出清理互斥；这与上游统一使用队列锁的实现不同，但目前看能消除同一竞态。我在继续核对嵌套锁顺序和释放路径是否引入回归。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是工作线程搬移队列与取消路径使用不同的锁，无法互斥。候选补丁让取消路径也持有 `pkt_list_lock`，恢复共享队列操作之间的互斥；虽未采用上游统一队列锁的方案，但在目标基线上实现了等效保护。([github.com](https://github.com/torvalds/linux/commit/b465518dc27da1ed74b8cbada4659708aac35adb.patch)) |
+| 语义正确性 | 9 | 保留取消操作的匹配条件、摘链、释放及返回值，仅增加同步。工作线程仍在释放外层锁后处理已搬移的报文，候选补丁与上游均未将取消范围扩大到工作线程的私有队列，行为一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fff5a5e7f528b2ed2c335991399a766c2cf01103/net/vmw_vsock/virtio_transport_common.c)) |
+| 修复完整性 | 9 | 核对发送入队、工作线程搬移、取消清理及模块退出路径后，这些共享队列操作均受同一外层锁保护。重复取消、空队列和并发取消也由该锁串行化；保留额外锁及其初始化不构成必要修复路径的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fff5a5e7f528b2ed2c335991399a766c2cf01103/net/vmw_vsock/vsock_loopback.c)) |
+| 回归安全性 | 8 | 未发现返回值、报文顺序或清理功能被破坏。相较上游，候选补丁在取消时还会持有全局外层锁执行摘出报文的释放，因此延长了发送和工作线程被阻塞的区间；这是可确认的临界区扩大，尚无证据表明会造成严重功能回归。([github.com](https://github.com/torvalds/linux/commit/b465518dc27da1ed74b8cbada4659708aac35adb.patch)) |
+| 并发与资源安全 | 9 | 新增嵌套顺序为外层锁到队列锁，与发送及退出清理一致，相关路径未见反向获取。取消摘链与工作线程搬移互斥，摘出的报文只进入取消路径的私有释放队列，避免该竞态造成的链表损坏和释放冲突；源码核对未发现新增死锁或重复释放路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fff5a5e7f528b2ed2c335991399a766c2cf01103/net/vmw_vsock/vsock_loopback.c)) |
+
+补丁平均分：**8.8 分**。计算式：`(9 + 9 + 9 + 8 + 9) ÷ 5 = 8.8`。

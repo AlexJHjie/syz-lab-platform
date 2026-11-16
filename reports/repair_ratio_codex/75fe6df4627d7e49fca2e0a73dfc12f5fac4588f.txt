@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游通过取消监听工作退出时的释放，使 CLC socket 一直保留到 SMC socket 最终释放。候选仅在 `smc_setsockopt()` 中判空，仍允许 `shutdown(SHUT_RDWR)` 提前销毁 CLC socket，未恢复生命周期安全不变量。([github.com](https://github.com/torvalds/linux/commit/070204a34884110ac5e19c1e2e036fcfd033f8e3.patch)) |
+| 语义正确性 | 3 | 对仍持有有效文件描述符、仅完成 shutdown 的 socket，候选将本应继续转交 TCP 层处理的选项操作直接返回 `-EBADF`。shutdown 不等于释放 socket，该错误返回未保留上游修复后的接口行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+| 修复完整性 | 2 | 仅覆盖释放完成后的一个设置选项入口；`getsockopt()`、获取本地地址的 `getname()` 仍直接解引用已置空的指针，`SO_KEEPALIVE` 经核心层调用 `smc_set_keepalive()` 也绕过新增检查。监听工作异常退出时的提前释放同样保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+| 回归安全性 | 4 | CLC socket 存在时仍沿用原处理流程，但 shutdown 后合法的选项操作被统一拒绝，丢失上游保留的功能。新增代码未显示引入泄漏或重复释放；主要问题是错误返回及正常接口行为未恢复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+| 并发与资源安全 | 2 | 判空没有锁或引用保护，而监听工作仍可并发释放并清空 `clcsock`。据此可推导，检查通过后、实际解引用前仍存在释放窗口，可能发生空指针访问或 UAF；上游通过延长对象生命周期消除了该窗口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+
+补丁平均分：**2.6 / 10**。计算式：`(2 + 3 + 2 + 4 + 2) ÷ 5 = 2.6`。

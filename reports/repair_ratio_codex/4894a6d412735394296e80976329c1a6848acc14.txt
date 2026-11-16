@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 根因是 backing_file 初始化失败时尚未设置类型标志，导致其被错误地交给 filp 缓存释放。候选提前设置 FMODE_BACKING，使失败清理选择 kfree，恢复分配与释放匹配的不变量；与上游将释放移至调用者的实现方式不同，但在目标基线上效果等效。([github.com](https://github.com/torvalds/linux/commit/dff745c1221a402b4921d54f292288373cff500c.patch)) |
+| 语义正确性 | 9 | 失败时保留原错误码；成功时 init_file() 会以 OPEN_FMODE(flags) 重写 f_mode，随后调用者重新添加 FMODE_BACKING 和 FMODE_NOACCOUNT，因此最终模式及计数语义保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1ef6663a587ba3e57dc5065a477db1c64481eedd/fs/file_table.c)) |
+| 修复完整性 | 9 | 覆盖安全上下文分配失败及安全钩子失败后的清理。两个普通 file 分配入口原本即能正确释放至 filp 缓存，无须照搬上游修改；backing_file 后续打开失败仍通过 fput() 完成清理，未发现必要路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1ef6663a587ba3e57dc5065a477db1c64481eedd/security/security.c?x=1)) |
+| 回归安全性 | 9 | 提前设置标志未改变所核查的 SELinux、Smack、AppArmor 分配回调行为；成功返回后的文件状态及正常关闭路径保持一致。源码分析未发现相关功能回归，但一次 PoV 重放不足以支持满分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1ef6663a587ba3e57dc5065a477db1c64481eedd/security/selinux/hooks.c)) |
+| 并发与资源安全 | 9 | 标志在新对象发布前设置，无新增共享状态竞争。失败时安全上下文由安全层回滚，凭据引用和对象由原清理路径各释放一次；初始化失败不经过路径释放或文件计数递减，成功后的 RCU 延迟释放机制保持正确。未发现新增 UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1ef6663a587ba3e57dc5065a477db1c64481eedd/security/security.c?x=1)) |
+
+补丁平均分：**9.0**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：每轮转换前必须仍有目标空间，消除输入尚未耗尽、31 字节输出区已满时继续写入的根因，同时保护直接写入和错误替代字符写入。([github.com](https://github.com/torvalds/linux/commit/c53ed55cb275344086e32a7080a6b19cb183650b.patch)) |
+| 语义正确性 | 10 | 保留字符转换、冒号映射、非法字符替换及空间不足时结束转换的语义；空输入、恰好填满和超长输入均进入原有收尾逻辑，正确设置输出长度并清零剩余空间。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4312098baf37ee17a8350725e6e0d0e8590252d4/fs/hfs/trans.c)) |
+| 修复完整性 | 10 | 在公共转换函数统一保护目录键和线程记录构造，覆盖创建、删除、重命名中的重复调用；同时涵盖有无磁盘字符集的分支，保留原有转换失败出口和无需字符集转换时的长度限制，与上游保护范围一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4312098baf37ee17a8350725e6e0d0e8590252d4/fs/hfs/trans.c)) |
+| 回归安全性 | 10 | 新条件只在输出空间耗尽时提前停止，空间充足时执行行为不变；磁盘编码所需空间超过剩余容量时仍由转换回调及原有错误处理终止，不改变调用者的目录操作顺序和失败清理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4312098baf37ee17a8350725e6e0d0e8590252d4/fs/hfs/trans.c)) |
+| 并发与资源安全 | 10 | 容量计数和输出指针均为调用内局部状态，新增检查在写入前生效；不新增分配、引用或锁操作，也不绕过调用者清理路径，避免越界破坏相邻内存，并保持原有资源生命周期。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4312098baf37ee17a8350725e6e0d0e8590252d4/fs/hfs/trans.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

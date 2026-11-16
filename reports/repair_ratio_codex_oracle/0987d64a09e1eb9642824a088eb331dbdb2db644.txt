@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的相关调用路径与状态处理，最后按要求给出评分表和平均分。
+
+上游是在普通哈希表已改用安全分配器的前提下，按 map 类型放宽限制，并保留 per-CPU 哈希表的警告。目标基线仍使用旧分配路径；我会继续核对分配、释放及嵌套 map 检查，判断删除警告的实际影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 仅删除 `WARN_ONCE`，消除了该警告触发点，未实现上游按分配安全性区分 map 类型的修复。上游放宽限制以普通哈希表已使用 `bpf_mem_alloc` 为前提；目标基线仍直接进行原子内存分配，候选补丁未改变这一机制，不能证明运行时分配风险已消除。([github.com](https://github.com/torvalds/linux/commit/34dd3bad1a6f1dc7d18ee8dd53f1d31bffd2aee8.patch)) |
+| 语义正确性 | 4 | 保留了 PERF_EVENT、sleepable 程序及 RT 配置下原有的拒绝行为，但未实现上游对安全普通哈希表的选择性放行；同时删除了上游明确保留的非预分配 per-CPU 哈希表内核警告。保留 verifier 日志不能完全替代该可观察行为。目标基线缺少安全分配器，因此也不能直接照搬上游的 RT 放行。([github.com](https://github.com/torvalds/linux/commit/34dd3bad1a6f1dc7d18ee8dd53f1d31bffd2aee8.patch)) |
+| 修复完整性 | 3 | 未区分普通哈希表与 per-CPU 哈希表，也未等效实现对 `inner_map_meta` 为 per-CPU 哈希表的专门处理。直接引用和嵌套引用均受到无差别删除警告的影响；上游要求的“安全类型放宽、危险类型保留警告或拒绝”未完整实现。([github.com](https://github.com/torvalds/linux/commit/34dd3bad1a6f1dc7d18ee8dd53f1d31bffd2aee8.patch)) |
+| 回归安全性 | 7 | 未扩大程序准入范围，未发现新增运行时执行路径或功能性破坏；但删除了仍存在分配风险场景的内核警告，降低了诊断可见性，尤其违背上游保留 per-CPU 风险提示的处理。该问题属于诊断行为退化，不能据此断言新增了死锁或内存破坏。([github.com](https://github.com/torvalds/linux/commit/34dd3bad1a6f1dc7d18ee8dd53f1d31bffd2aee8.patch)) |
+| 并发与资源安全 | 8 | 未修改桶锁、引用计数、RCU 释放、分配失败回滚及 map 清理流程，未发现新增竞态、UAF、重复释放或泄漏。PERF_EVENT 与 sleepable 的预分配限制仍在；原有分配器重入风险未被修复，但不将其重复认定为候选补丁新增的并发缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ce522ba9ef7e2d9fb22a39eb3371c0c64e2a433e/kernel/bpf/hashtab.c?raw=1)) |
+
+补丁平均分：**4.8 / 10**。计算式：`(2 + 4 + 3 + 7 + 8) ÷ 5 = 4.8`。

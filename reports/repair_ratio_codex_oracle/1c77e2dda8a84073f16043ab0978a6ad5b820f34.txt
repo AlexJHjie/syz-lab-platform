@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的发送路径、调用者及相关处理，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游一样，在发送入口无条件将 MAC 头重置到当前数据起点，消除了调用者未初始化或遗留错误 MAC 头偏移导致的错误访问，覆盖 qdisc bypass 等触发方式。([github.com](https://github.com/torvalds/linux/commit/9114daa825fc3f335f9bea3313ce667090187280.patch)) |
+| 语义正确性 | 9 | 唯一实质差异是重置位置提前到控制块清零之前。中间的清零和发送时间更新不改变数据位置；VLAN 解析直接使用数据指针，其线性化可能引起的重分配会维护 MAC 头偏移，因此首次及后续以太网头访问与上游等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/903b77c631673eeec9e9114e9524171cdf9a2646/net/batman-adv/soft-interface.c)) |
+| 修复完整性 | 9 | 重置支配所有继续处理的发送分支，覆盖普通帧、VLAN 帧以及后续单播、广播、多播和网关处理；非活动状态仍直接释放报文，不访问以太网头。未发现上游保护场景的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/903b77c631673eeec9e9114e9524171cdf9a2646/net/batman-adv/soft-interface.c)) |
+| 回归安全性 | 9 | 提前重置仍保持 MAC 头指向同一以太网帧，不改变协议过滤、转发选择、返回值或丢包清理行为；VLAN 非线性数据的拉取和重分配也不会使该偏移失效，未发现位置调整引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/903b77c631673eeec9e9114e9524171cdf9a2646/net/batman-adv/main.c)) |
+| 并发与资源安全 | 9 | 新增操作仅修改当前 skb 的头部偏移元数据，不分配资源、不新增锁或引用操作；重复重置具有幂等性，现有发送、失败释放及对象引用释放路径保持完整，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/903b77c631673eeec9e9114e9524171cdf9a2646/include/linux/skbuff.h)) |
+
+补丁平均分：**9.0**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，再核对目标基线中的销毁回调、清理及回滚路径，确认候选补丁的覆盖范围后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 根因是目标销毁参数中的网络命名空间指针未初始化，导致 RATEEST 等回调使用无效指针。候选补丁向清理函数传入所属命名空间并初始化 `par.net`，恢复与创建阶段一致的命名空间上下文，与上游修复等效。([github.com](https://github.com/torvalds/linux/commit/212e7f56605ef9688d0846db60c6c6ec06544095.patch)) |
+| 语义正确性 | 10 | 各调用点传递原操作所属的 `net`，保留销毁回调、模块引用释放及计数器释放的顺序，不改变返回值和表替换行为。与上游的唯一实现差异是保留 `inline`，不影响修复语义。([github.com](https://github.com/torvalds/linux/commit/212e7f56605ef9688d0846db60c6c6ec06544095.patch)) |
+| 修复完整性 | 10 | 覆盖翻译过程中已成功初始化条目的回滚、替换成功后的旧表清理、原生及兼容替换失败后的新表清理，以及钩子注册失败和正常注销。保留按成功条目数清理的边界，未发现上游已处理而候选遗漏的路径。([github.com](https://github.com/torvalds/linux/commit/212e7f56605ef9688d0846db60c6c6ec06544095.patch)) |
+| 回归安全性 | 9 | 修改限于补全内部清理上下文；合法规则处理、表发布、计数器回传及注销行为均保持原有语义，源码审查未发现新增回归。现有验证仅包含一次 PoV 重放，尚无构建及正常功能回归测试结果支撑更充分的验证结论。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e69ec487b2c7c82ef99b4b15122f58a2a99289a3/net/ipv4/netfilter/arp_tables.c)) |
+| 并发与资源安全 | 9 | 正确的命名空间使 RATEEST 销毁使用对应的锁和资源表；原有引用计数、估计器停止及 RCU 延迟释放机制保持不变，表替换等待和退出清理顺序也未改变。静态调用链核对未发现新增竞态或重复释放，但缺少并发替换及命名空间退出的动态验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e69ec487b2c7c82ef99b4b15122f58a2a99289a3/net/netfilter/xt_RATEEST.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

@@ -1,0 +1,10 @@
+我会先读取上游提交说明和完整 diff，再核对目标基线中的分配路径及告警语义，最后按指定格式给出评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游针对的是超大分配忽略调用者 `__GFP_NOWARN`、导致用户输入触发告警的问题。候选实现相同的保护：超过 `INT_MAX` 的回退请求仍返回 `NULL`，仅按调用者标志决定是否告警，完整恢复上游要求的行为。([github.com](https://github.com/torvalds/linux/commit/0708a0afe291bdfe1386d74d5ec1f0c27e8b9168.patch)) |
+| 语义正确性 | 10 | 正确检查原始 `flags`，而非大分配时内部自动加入 `__GFP_NOWARN` 的 `kmalloc_flags`；保留未指定静默标志时的一次性告警。大小判断独立于告警返回值，重复调用及关闭告警的配置下仍会拒绝超限回退。([github.com](https://github.com/torvalds/linux/blob/f4bc5bbb5fef3cf421ba3485d6d383c27ec473ed/mm/util.c)) |
+| 修复完整性 | 10 | 修改位于公共分配入口，覆盖上游涉及的超限回退场景；`size == INT_MAX`、较小请求和首次分配成功路径保持原行为。已核对 AF_XDP 调用者携带静默标志，分配失败仍经 `-ENOMEM` 返回，并撤销页数记账、释放 ID 和对象，没有遗漏本次修复所需的回滚路径。([github.com](https://github.com/torvalds/linux/commit/0708a0afe291bdfe1386d74d5ec1f0c27e8b9168.patch)) |
+| 回归安全性 | 10 | 候选补丁与上游实质修改完全一致；保留原有分配顺序、大小限制、返回值及正常 vmalloc 回退，仅调整指定静默标志时的告警行为。根据目标基线控制流核对，未引入额外分配或扩大可接受请求范围。([github.com](https://github.com/torvalds/linux/commit/0708a0afe291bdfe1386d74d5ec1f0c27e8b9168.patch)) |
+| 并发与资源安全 | 10 | 修改仅涉及大小和标志判断，不新增共享状态、锁或引用操作；超限失败发生在 vmalloc 回退及 AF_XDP 页面固定之前，原有记账和对象清理路径继续执行。一次性告警仍使用原有内核机制，未发现本次修改引入的竞态或资源生命周期缺陷。([github.com](https://github.com/torvalds/linux/commit/0708a0afe291bdfe1386d74d5ec1f0c27e8b9168.patch)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

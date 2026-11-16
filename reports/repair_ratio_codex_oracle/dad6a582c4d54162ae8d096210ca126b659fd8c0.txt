@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的转换函数、调用路径及边界条件。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游在循环入口检查剩余容量；候选在无磁盘字符集的直接写入前检查，能阻止第 32 字节及后续越界写入。有磁盘字符集时，已核对的转换回调会在容量为零时返回 `-ENAMETOOLONG`，由现有路径退出，因此不能仅因检查位置不同就判定根因未修复。([github.com](https://github.com/torvalds/linux/commit/c53ed55cb275344086e32a7080a6b19cb183650b.patch)) |
+| 语义正确性 | 9 | 保留 31 字节截断、字符替换、输出长度记录及尾部补零行为。相较上游，缓冲区填满后可能额外解码一个输入字符，但输入推进仅影响局部变量，未发现其改变输出或调用者可观察结果。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/trans.c)) |
+| 修复完整性 | 9 | 检查位于共用转换函数，可同时保护目录键和线程记录构造。无字符集分支原有长度限制仍有效；有磁盘字符集分支通过容量不足返回及既有退出逻辑获得等效保护，已核对的默认、单字节、多字节及委托转换实现未显示遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/catalog.c)) |
+| 回归安全性 | 9 | 新增退出仍经过统一输出收尾，不会跳过长度设置或补零；未改变正常名称转换、目录键长度计算及调用者错误处理。未发现本次修改引入功能错误或资源耗尽路径，但单次 PoV 不足以支持满分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/trans.c)) |
+| 并发与资源安全 | 9 | 修改仅涉及本次转换的局部容量检查，没有增加共享状态、锁或引用操作；退出后正常返回调用者，既有资源释放路径继续执行。直接写入获得边界保护，已核对的磁盘转换回调也不会在零容量时写入，未发现新增竞态或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3a28c2c89f4b412b648761430720d40a8dc326ef/fs/hfs/trans.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

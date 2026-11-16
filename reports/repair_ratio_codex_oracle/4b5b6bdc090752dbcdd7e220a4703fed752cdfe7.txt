@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链与页生命周期，检查候选补丁是否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同安全不变量：取得 folio 锁后，只有其 mapping 仍等于目标 mapping 才执行清理，消除了查找与加锁之间因截断或失效导致 mapping 改变后仍被解引用的问题。([github.com](https://github.com/torvalds/linux/commit/782e53d0c14420858dbf0f8f797973c150d3b6d7.patch)) |
+| 语义正确性 | 9 | 候选的“不匹配则解锁并继续”与上游的“匹配才清理，随后解锁”等效；匹配时保留原有页及缓冲区状态清理和 silent 参数语义，不匹配时不修改已脱离目标映射的页。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/022ce8862dff83c859089cd14bc4dca0733e2f90/fs/nilfs2/page.c)) |
+| 修复完整性 | 9 | 覆盖上游处理的 mapping 变为 NULL 或其他映射的场景；公共入口中的检查同时保护元数据及关联节点映射的影子恢复清理，未发现相对上游遗漏的必要路径。([github.com](https://github.com/torvalds/linux/commit/782e53d0c14420858dbf0f8f797973c150d3b6d7.patch)) |
+| 回归安全性 | 9 | 新增分支仅跳过归属已变化的 folio，正常清理行为保持一致；continue 只推进内层遍历，不绕过批次释放或外层索引推进，未发现新增功能错误或循环不前进的问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/022ce8862dff83c859089cd14bc4dca0733e2f90/fs/nilfs2/page.c)) |
+| 并发与资源安全 | 9 | 在 folio 锁内检查并使用 mapping，与页缓存删除时持锁修改 mapping 的约束一致；两条分支均恰好解锁一次，跳过的 folio 仍由批次统一释放引用，未发现新增竞态、死锁或引用泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/022ce8862dff83c859089cd14bc4dca0733e2f90/mm/filemap.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

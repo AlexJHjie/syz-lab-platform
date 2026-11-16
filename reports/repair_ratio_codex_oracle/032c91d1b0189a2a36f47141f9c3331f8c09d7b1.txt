@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，并核对目标版本中的相关调用和清理路径，再给出评分。
+
+候选补丁与上游一样，将计数递增提前到基础链初始化成功后，覆盖后续失败时的销毁路径；它还在初始化失败时释放统计内存。我正在核对事务回滚和统计替换，确认同一事务内多次操作不会破坏计数配对。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 与上游等效，将静态分支计数递增提前到基础链初始化成功后，使后续错误销毁中的递减有对应递增，消除计数下溢根因。([github.com](https://github.com/torvalds/linux/commit/921ebde3c0d22c8cba74ce8eb3cc4626abff1ccd.patch)) |
+| 语义正确性 | 9 | 延后发布统计指针不影响初始化：初始化及卸载能力检查不读取该指针；统计仍在 hook 注册前就绪，返回值和链策略保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+| 修复完整性 | 9 | 覆盖名称、用户数据、规则存储分配失败及 hook 注册、事务分配、链插入失败；事务回滚、同一事务内创建后更新或删除均保持计数配对。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+| 回归安全性 | 9 | 普通链和无统计基础链不增加计数；正常统计及统计替换机制保持有效。新增初始化失败时释放统计内存，未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+| 并发与资源安全 | 9 | 指针发布及计数递增发生于链对外可达之前；后续仍沿既有注销、RCU 等待和销毁路径释放。初始化失败时统计尚未发布，直接释放安全，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

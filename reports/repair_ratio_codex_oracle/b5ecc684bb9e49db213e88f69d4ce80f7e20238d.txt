@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中的调用链、状态转换和失败清理路径，最后给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 上游提交明确以消除全局单设备限制、实现独立实例和测试隔离为目标。候选仅将注册操作移出全局锁，虽消除了注册期间持锁造成的相关锁依赖，但仍保留全局设备、缓冲区和状态，未实现上游的核心目标。([github.com](https://github.com/torvalds/linux/commit/b2e44aac91b25abbed57d785089c4b7af926a7bd.patch)) |
+| 语义正确性 | 4 | 首次打开后的再次打开仍返回 `-EBUSY`，不具备上游允许同时创建多个独立设备的行为；另外未实现上游对 `skb_copy()` 失败的检查，复制失败时仍返回发送成功，错误地报告数据已接受。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/094226ad94f471a9f19e8f8e7140a09c2625abaa/drivers/nfc/virtual_ncidev.c)) |
+| 修复完整性 | 3 | 未覆盖上游对读、写、ioctl、发送及关闭回调的逐实例绑定，也未建立逐实例的注册失败清理和关闭释放流程。候选的状态回滚能恢复单设备重试，但不能替代这些必要的隔离与生命周期修改。([github.com](https://github.com/torvalds/linux/commit/b2e44aac91b25abbed57d785089c4b7af926a7bd.patch)) |
+| 回归安全性 | 8 | 对原有单设备使用方式，提前设置状态仍能阻止重复创建；注册失败后释放设备并恢复禁用状态，正常关闭仍先注销再释放。结合注册函数的失败清理，未发现此次调整引入明确的新功能回归；多实例缺失及发送错误处理遗漏已在其他指标扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/094226ad94f471a9f19e8f8e7140a09c2625abaa/drivers/nfc/virtual_ncidev.c)) |
+| 并发与资源安全 | 7 | 注册时释放全局锁，避免注册路径与需要该锁的回调相互阻塞。目标版本的 misc 打开操作另有串行化，候选也保留状态互斥及注销后释放顺序，因此不能仅凭解锁窗口认定存在重复创建或 UAF；但仍未达到上游逐实例锁和资源归属的并发隔离要求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/094226ad94f471a9f19e8f8e7140a09c2625abaa/drivers/char/misc.c)) |
+
+补丁平均分：**5.2 / 10**。计算式：`(4 + 4 + 3 + 8 + 7) ÷ 5 = 5.2`。

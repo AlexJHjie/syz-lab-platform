@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，再核对目标基线中的接收处理、回调和长度检查，确认候选补丁的覆盖范围后评分。
+
+已读取上游提交说明和完整 diff：它在读取 S1G action code 前增加长度检查。候选补丁的检查位置相同；我正在核对目标版本的结构布局和短帧处理，确认两种长度表达式是否等价。源码页面连续超时，我会继续尝试官方镜像。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 根因是读取 S1G action code 前未确认该字节存在。目标基线中，候选的最小长度表达式与上游字段末尾偏移完全等价，且检查位置相同，恢复了相同的访问边界约束。([github.com](https://github.com/torvalds/linux/commit/19e4a47ee74718a22e963e8a647c8c3bfe8bb05c.patch)) |
+| 语义正确性 | 10 | 长度不足时与上游一样执行 `break`，随后返回 `RX_CONTINUE`，保留用户态接收、未知动作响应及后续处置语义；长度足够时继续原有分发，没有多拒绝合法输入。([github.com](https://github.com/torvalds/linux/commit/19e4a47ee74718a22e963e8a647c8c3bfe8bb05c.patch)) |
+| 修复完整性 | 10 | 检查覆盖整个 S1G 分支，包括 SETUP、TEARDOWN 和未知 action code；更短帧已有前置检查，TWT 内容仍由原有长度及元素检查保护。上游此次修复涉及的边界与路径均获等效覆盖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/12214540ad87/net/mac80211/rx.c)) |
+| 回归安全性 | 9 | 在目标基线上，两种检查接受和拒绝的长度集合一致，正常 TWT 分发、入队及短帧后续处理均与上游一致，未发现相关功能回归；现有动态证据仅为一次 PoV 重放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/12214540ad87/net/mac80211/rx.c)) |
+| 并发与资源安全 | 9 | 新增判断在解析及入队前完成，不修改共享状态，也不新增分配、引用或锁操作；短帧继续使用既有 skb 处置路径，TWT 回调保留原有互斥保护。静态核查未发现新增竞态、重复释放或泄漏，尚无额外并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/12214540ad87/net/mac80211/rx.c)) |
+
+补丁平均分：**9.6 分**。计算式：**(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6**。

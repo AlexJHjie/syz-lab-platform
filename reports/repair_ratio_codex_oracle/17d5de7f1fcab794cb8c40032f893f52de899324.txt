@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的读取路径、任务状态转换及清理逻辑，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游明确指出，这是在 `TASK_INTERRUPTIBLE` 状态下调用 `copy_to_user()` 触发的睡眠检查误报。候选补丁在取得接收帧后恢复 `TASK_RUNNING`，保证用户复制前状态正确，与上游恢复相同的不变量。([github.com](https://github.com/torvalds/linux/commit/fc01d8c61ce02c034e67378cd3e645734bc18c8c.patch)) |
+| 语义正确性 | 10 | 唯一实质差异是状态恢复提前至帧长度检查之前。长度超限分支随后回收帧并退出，不再等待，因此提前恢复状态合法；成功读取、`-EFAULT`、`-EOVERFLOW` 的返回值和帧消费语义均保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+| 修复完整性 | 10 | 覆盖立即取得帧及阻塞唤醒后取得帧的全部用户复制路径，包括复制失败。无帧时的非阻塞返回、阻塞重试、信号退出及挂断路径仍经过原有清理；未发现遗漏上游涉及的必要场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+| 回归安全性 | 9 | 新增状态更新仅在已取得帧、确定退出读取循环的分支执行；长度超限路径也无需继续保持可中断等待状态。结合接收回调的入队和唤醒逻辑，未发现提前恢复状态造成的功能回归；现有验证尚不能覆盖所有运行时调度交错。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+| 并发与资源安全 | 9 | 取帧函数释放队列自旋锁后才恢复任务状态并执行用户复制；缓冲区仍按原路径回收或释放。恢复 `TASK_RUNNING` 使用与上游相同的原语，符合结束等待的状态处理约定，未发现新增丢失唤醒、重复释放或泄漏路径；并发验证主要依据源码分析。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

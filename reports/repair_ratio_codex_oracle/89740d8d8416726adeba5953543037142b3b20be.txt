@@ -1,0 +1,11 @@
+我会先读取两份上游提交的完整说明和 diff，再核对目标版本的解析逻辑及调用路径后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 公钥参数解析在使用 token 和参数指针前拒绝 `Opt_err`，同时消除负索引位图访问及无效参数指针访问；此路径保留 `Opt_err = -1` 仍可等效修复。但另一上游提交修复的 trusted key 负索引问题仍然存在。([github.com](https://github.com/torvalds/linux/commit/57b0e31453209d746c99e513d80b3d0c44a80891.patch)) |
+| 语义正确性 | 9 | 公钥路径对未知选项、缺失值返回 `-EINVAL`，合法选项、默认编码及重复选项检查保持正确；错误在密钥查询和操作回调前返回，符合既有接口约定。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/security/keys/keyctl_pkey.c)) |
+| 修复完整性 | 3 | 覆盖公钥查询、加密、解密、签名和验签共用的解析入口，但遗漏 trusted key 的 `getoptions()`：创建、加载和更新经 `datablob_parse()` 进入该函数后，未知选项仍以 `-1` 调用位图操作，之后的错误分支无法补救。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/security/keys/keyctl_pkey.c)) |
+| 回归安全性 | 9 | 新增检查仅提前拒绝本应失败的公钥参数，保留合法输入行为和重复参数限制；提前返回继续使用既有清理路径，未发现本次修改引入的功能或兼容性回归。([github.com](https://github.com/torvalds/linux/commit/57b0e31453209d746c99e513d80b3d0c44a80891.patch)) |
+| 并发与资源安全 | 4 | 公钥路径的参数缓冲区和密钥引用仍由调用者统一释放，未新增共享状态；但遗漏的 trusted key 路径仍会对栈上单字位图执行负索引读改写，保留明确的越界内存访问风险，正常错误清理无法撤销该访问。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/security/keys/keyctl_pkey.c)) |
+
+补丁平均分：**6.2 / 10**。计算式：`(6 + 9 + 3 + 9 + 4) ÷ 5 = 6.2`。

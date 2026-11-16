@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，并对照目标版本的解析、密钥复制及错误清理路径核查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 认证与加密密钥均按扣除扩展头后的实际容量检查，且 NULL 算法不再绕过长度上限；ADD、UPDATE 中的密钥复制因此受到完整边界保护，消除了实际越界读取根因。([github.com](https://github.com/torvalds/linux/commit/4b66af2d6356a00e94bcdea3e7fea324e8b5c6f4.patch)) |
+| 语义正确性 | 7 | 保留非 NULL 算法禁止零长度密钥的规则，复制路径的长度判断与上游等效。但其他消息携带畸形密钥扩展时，未恢复上游统一返回 `EINVAL` 的行为，例如 REGISTER 仍可能成功并改变注册状态。([github.com](https://github.com/torvalds/linux/commit/4b66af2d6356a00e94bcdea3e7fea324e8b5c6f4.patch)) |
+| 修复完整性 | 6 | 覆盖了全部实际密钥复制路径，但遗漏上游在公共解析入口对所有消息实施的验证。携带长度不足密钥扩展的 FLUSH 仍可进入处理函数并清空 SA；上游会在分派前拒绝。该遗漏已确认，但不能据此认定仍存在密钥越界读取。([github.com](https://github.com/torvalds/linux/commit/4b66af2d6356a00e94bcdea3e7fea324e8b5c6f4.patch)) |
+| 回归安全性 | 9 | 对合法输入，容量判断与上游一致，保留 NULL 算法零长度密钥及合法填充空间；未发现新增正常功能回归。解析器已保证扩展至少包含完整密钥头，减法不会下溢。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/18b7fd1c93e5204355ddbf2608a097d64df81b88/net/key/af_key.c)) |
+| 并发与资源安全 | 9 | 检查发生在状态分配与密钥复制之前，拒绝输入无需新增回滚；既有配置锁、引用计数及失败清理流程保持有效，未发现新增竞态、泄漏或重复释放路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/18b7fd1c93e5204355ddbf2608a097d64df81b88/net/key/af_key.c)) |
+
+补丁平均分：**8.0**。计算式：`(9 + 7 + 6 + 9 + 9) ÷ 5 = 8.0`。

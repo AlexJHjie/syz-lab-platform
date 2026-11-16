@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，并核对目标版本的重挂载、配额恢复及失败回滚路径，再逐项评分。
+
+已读取上游提交说明和完整 diff：上游将清除只读标志推迟到配额处理之后；候选只提前了暂停配额的恢复。接下来会核查首次启用配额的分支，以及恢复回调在只读状态下能否成功。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 提前恢复暂停配额，能关闭该分支的主要竞争窗口；但首次只读挂载后转为可写时，仍先清除 `SB_RDONLY`、后执行 `ext4_enable_quotas()`，未恢复上游要求的“配额初始化完成后才允许写入”不变量。([github.com](https://github.com/torvalds/linux/commit/a44be64bbecb15a452496f60db6eacfee2b59c79.patch)) |
+| 语义正确性 | 4 | 配额恢复被提前到 MMP 检查和系统区域初始化之前；这些步骤失败时，回滚仅恢复挂载标志及选项，不重新暂停已恢复的配额，导致重挂载失败后配额状态与原状态不一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0988a0ea791999ebbf95693f2676381825b05033/fs/ext4/super.c?x=2)) |
+| 修复完整性 | 3 | 仅处理已有暂停配额的恢复，遗漏无暂停配额时首次启用磁盘配额的必要分支，也未补充提前恢复后新增的失败回滚。首次启用多个配额类型时，各类型依次激活期间仍可能存在未初始化配额的并发操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0988a0ea791999ebbf95693f2676381825b05033/fs/ext4/super.c?x=2)) |
+| 回归安全性 | 4 | 根据状态处理代码，成功恢复配额后若 MMP 检查失败，会留下“文件系统只读、配额已加载且未暂停”的状态。对具有 quota 特性的文件系统，再次转为可写会进入首次启用分支，并因配额已加载返回 `-EBUSY`，使原本可重试的重挂载发生功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0988a0ea791999ebbf95693f2676381825b05033/fs/quota/dquot.c?x=3)) |
+| 并发与资源安全 | 4 | 首次启用分支仍允许 inode 创建与配额激活交错；配额启用时的 inode 扫描会跳过 `I_NEW` 或没有写引用的 inode，不能保证补齐竞争期间遗漏的配额引用，后续扩展属性分配仍可能触发初始化告警及配额漏记。未发现新增锁序或引用计数错误，但关键竞争未消除。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0988a0ea791999ebbf95693f2676381825b05033/fs/quota/dquot.c?x=3)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(4 + 4 + 3 + 4 + 4) ÷ 5 = 3.8`。

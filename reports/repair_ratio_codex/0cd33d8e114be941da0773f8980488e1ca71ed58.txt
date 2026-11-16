@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的等待、加锁及错误返回路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的根因是等待前已释放 socket 锁，等待错误或信号中断后却再次释放。候选补丁让这两条路径跳过 `release_sock()`，恢复锁的配对关系，与上游修复语义等效，仅标签名称不同。([github.com](https://github.com/torvalds/linux/commit/6dce3c20ac429e7a651d728e375853370c796e8d.patch)) |
+| 语义正确性 | 10 | 保留 socket 错误码及信号中断返回值，并保持先执行 `finish_wait()`、再清空 `call`、记录返回事件并返回的顺序；持锁错误出口仍正常释放锁。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/rxrpc/recvmsg.c?review=1)) |
+| 修复完整性 | 10 | 同时覆盖直接进入 `wait_error` 的 socket 错误和经 `wait_interrupted` 汇入的信号中断；正常唤醒继续重新加锁，超时及非阻塞返回仍走持锁出口，调用对象重新入队和引用清理路径完整保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/rxrpc/recvmsg.c?review=1)) |
+| 回归安全性 | 10 | 已核对正常接收、`MSG_PEEK`、调用互斥锁获取失败及重新入队路径；新增出口仅供已经解锁的等待失败路径使用，控制流与上游一致，没有改变数据交付、消息标志或正常清理行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/rxrpc/recvmsg.c?review=1)) |
+| 并发与资源安全 | 10 | 消除未持锁时再次释放 socket 所有权的错误；等待项仍完成清理，受影响分支尚未取得调用对象引用，无需额外释放。原有队列锁、调用互斥锁及引用操作保持完整，没有新增锁序或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/core/sock.c?review=1)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

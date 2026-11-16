@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的调用路径和内联数据偏移更新逻辑。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 能修复仅整体平移 xattr 条目时的偏移失效，但未恢复所有成功扩容场景下“缓存偏移指向实际 system.data 条目”的不变量。若扩容先迁出位于 system.data 前面的其他属性，条目压缩会使其提前；候选仅加扩容量，仍保留错误偏移，上游重新查找则能处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2b96b4a5d9443ca4cad58b0040be455803c05a42/fs/ext4/xattr.c)) |
+| 语义正确性 | 4 | 合法属性布局下，最终偏移应为“原偏移 − 前方被删除条目的总长度 + 扩容量”，候选遗漏减项，却仍返回成功。后续内联数据容量计算及读写可能读取错误条目的长度和位置，破坏正常文件或目录操作语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/xattr.c)) |
+| 修复完整性 | 4 | 覆盖直接平移，以及未改变 system.data 相对位置的扩容；遗漏一次或多次迁出前方属性后成功平移的必要路径。降级到最小 extra_isize 的重试也不会自动修正已发生的条目压缩。上游在最终布局形成后重新定位，候选没有等效机制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/xattr.c)) |
+| 回归安全性 | 5 | 直接平移路径的更新合理，且未新增分配或状态标志修改；但迁出前方属性的合法扩容仍留下错误缓存，后续内联读写存在数据错误风险。这是已确认的修复遗漏，尚无证据表明候选新增了独立的锁或释放回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/xattr.c)) |
+| 并发与资源安全 | 5 | 更新沿用调用者持有的 xattr 写锁，未增加引用计数或释放操作，未发现新增竞态、死锁或泄漏；但锁不能弥补偏移计算错误，遗漏路径仍可能使容量计算使用错误长度，保留异常大内存申请及错误位置访问的风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/inode.c?x=1)) |
+
+补丁平均分：**4.4 / 10**。计算式：**(4 + 4 + 4 + 5 + 5) ÷ 5 = 4.4**。

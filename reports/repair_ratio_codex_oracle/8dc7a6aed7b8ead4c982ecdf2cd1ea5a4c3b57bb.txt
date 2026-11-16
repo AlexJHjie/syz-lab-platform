@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并检查目标版本中相关调用和锁的使用，核对候选补丁的覆盖范围与回归风险。
+候选补丁与上游完整 diff 的实质修改一致，补上了仅使用 `KEEP_SIZE` 时缺失的 inode 锁。目标版本中的公共退出路径也保留了状态清理和配对解锁；我会继续核对属性修改回调与 DAX 等待路径。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 恢复了调用 `file_modified()` 必须持有 inode 锁的不变量，覆盖原先遗漏的纯 `KEEP_SIZE` 路径，使其后续权限清除和属性更新得到同步保护，与上游修复目的一致。([github.com](https://github.com/torvalds/linux/commit/44361e8cf9ddb23f17bdcc40ca944abf32e83e79.patch)) |
+| 语义正确性 | 10 | 保留参数检查、错误返回、权限与时间更新顺序，以及文件大小和缓存更新语义；DAX 故障阻断条件与修复前等价，纯 `KEEP_SIZE` 不会因新增 inode 锁而额外触发布局拆除。([github.com](https://github.com/torvalds/linux/commit/44361e8cf9ddb23f17bdcc40ca944abf32e83e79.patch)) |
+| 修复完整性 | 10 | 覆盖普通预分配、保留大小、打洞和零填充路径；布局拆除、写回、大小检查、属性修改及服务端请求失败均进入公共清理路径，保留大小不稳定状态清理和配对解锁，未发现上游必要保护的遗漏。([github.com](https://github.com/torvalds/linux/commit/44361e8cf9ddb23f17bdcc40ca944abf32e83e79.patch)) |
+| 回归安全性 | 9 | 新增串行化符合 VFS 调用方式及属性回调的锁要求；写回、缓存失效和解锁后的时间刷新行为保持正确，源码审查未发现相关功能回归。现有单次 PoV 证据尚不足以充分验证各模式及故障组合下的运行行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/open.c?raw=1)) |
+| 并发与资源安全 | 9 | 保持先取 inode 锁、再取映射失效锁及逆序释放；DAX 等待仅释放并重新获取映射失效锁，返回时仍满足清理条件。新增锁保护属性回调和重复操作，未发现新增锁泄漏或生命周期问题；并发压力验证仍有限。([github.com](https://github.com/torvalds/linux/commit/44361e8cf9ddb23f17bdcc40ca944abf32e83e79.patch)) |
+
+补丁平均分：**9.6 分**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

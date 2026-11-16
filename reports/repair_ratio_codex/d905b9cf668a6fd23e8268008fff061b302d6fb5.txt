@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的初始化、调用者及清理路径核实候选补丁的覆盖情况。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：辅助数据分配失败时，释放 per-CPU 内存后立即清零指针，使后续退出操作不会再次释放已释放的内存，从根因上消除重复释放及内存复用后的破坏。([github.com](https://github.com/torvalds/linux/commit/a91714312eb16f9ecd1f7f8b3efe1380075f28d4.patch)) |
+| 语义正确性 | 10 | 保留 `-ENOMEM` 返回值及原有释放顺序；清零后退出函数的指针检查正确跳过释放。成功初始化时的计数、模式标志和回调设置均不受影响。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/feb9c5e19e913b53cb536a7aa7c9f20107bb51ec/lib/percpu-refcount.c)) |
+| 修复完整性 | 10 | 覆盖上游涉及的全部实质修改。首次 per-CPU 分配失败本就留下零指针，候选补丁补齐第二次分配失败的回滚状态；目标版本中 `css_create()` 初始化失败后经 RCU 工作进入 `percpu_ref_exit()` 的实际路径得到保护，失败对象重复清理也不会再次释放该内存。([github.com](https://github.com/torvalds/linux/commit/a91714312eb16f9ecd1f7f8b3efe1380075f28d4.patch)) |
+| 回归安全性 | 10 | 修改仅发生于已释放资源的失败分支，没有增加分配、等待或新的失败条件；正常初始化及成功初始化后的回滚、销毁路径保持原有行为，未发现本次修改引入的功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/feb9c5e19e913b53cb536a7aa7c9f20107bb51ec/lib/percpu-refcount.c)) |
+| 并发与资源安全 | 10 | 在初始化返回失败前消除悬空指针，资源恰好释放一次；该失败分支尚未安装引用计数数据及回调，不涉及已启动的模式切换。符合退出时对象不得仍在使用的既有约束，无需新增锁或内存屏障。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/feb9c5e19e913b53cb536a7aa7c9f20107bb51ec/lib/percpu-refcount.c)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

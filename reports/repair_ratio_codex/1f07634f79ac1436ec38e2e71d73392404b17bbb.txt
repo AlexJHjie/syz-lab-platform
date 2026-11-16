@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径、冻结同步和清理逻辑。
+
+已读完上游提交说明和完整 diff，候选补丁与上游的实质修改等效：挂载／重新挂载时绕过冻结写保护，后台更新和退出写入仍保留该保护。目标版本的 MMP 源码及 I/O 完成回调也已读取，正在补查调用者和冻结状态处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同的锁顺序约束：将实际写入与冻结保护分离，挂载／重新挂载启用 MMP 时不再在持有 `s_umount` 后获取冻结写保护，消除上游指出的 lockdep 告警根因。([github.com](https://github.com/torvalds/linux/commit/949f95ff39bf188e594e7ecd8e29b82eb108f5bf.patch)) |
+| 语义正确性 | 9 | 校验和计算、缓冲区加锁、同步提交、完成等待及 `-EIO` 返回均与上游等效；包装函数在成功和失败时都释放冻结写保护。辅助函数命名差异不影响语义。([github.com](https://github.com/torvalds/linux/commit/949f95ff39bf188e594e7ecd8e29b82eb108f5bf.patch)) |
+| 修复完整性 | 9 | 覆盖上游修改的 MMP 启用写入点；后台周期更新及退出时写入 CLEAN 序列仍经过冻结保护。后续重读校验、等待中断、线程创建失败及缓冲区清理路径保持原有处理，未发现修复遗漏。([github.com](https://github.com/torvalds/linux/blob/1dc3731daf1f350cfd631b5559aac865ab2fbb4c/fs/ext4/mmp.c)) |
+| 回归安全性 | 9 | 仅在上游确认由挂载／重新挂载上下文保证未冻结的位置绕过保护，其余写入继续使用原有保护；未改变序列验证、磁盘写入标志或错误传播，未发现相关功能回归。([github.com](https://github.com/torvalds/linux/commit/949f95ff39bf188e594e7ecd8e29b82eb108f5bf.patch)) |
+| 并发与资源安全 | 9 | 保留缓冲区锁、提交前引用获取和完成回调中的解锁及引用释放；包装层的冻结保护配对完整，线程停止后释放 MMP 缓冲区的生命周期也未改变。源码比较未发现新增竞态或资源缺陷，但现有单次 PoV 重放不足以支持满分。([github.com](https://github.com/torvalds/linux/blob/1dc3731daf1f350cfd631b5559aac865ab2fbb4c/fs/ext4/mmp.c)) |
+
+补丁平均分：**9.0 分**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

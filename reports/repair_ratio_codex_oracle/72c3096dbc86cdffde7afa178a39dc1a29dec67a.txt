@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标基线中的调用路径和资源清理逻辑。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游要求避免持有 `s_lock` 执行可能触发缺页的目录输出回调。候选将 `dir_emit_dots()` 移至加锁之前，结合基线已有的普通 `dir_emit()` 前解锁，恢复了相同的安全不变量，消除了本次修复针对的锁顺序反转。([github.com](https://github.com/torvalds/linux/commit/ff84772fd45d486e4fc78c82e2f70ce5333543e6.patch)) |
+| 语义正确性 | 9 | 保留了 `.`、`..` 部分输出后的续读位置、普通目录项仅在输出成功后推进位置、空目录特殊位置及错误返回行为。候选在重新加锁后更新 `ctx->pos`，而上游在重新加锁前更新；调用者持有目录 inode 排他锁，此差异未破坏相关接口契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8dba31b0a826e691949cd4fdfa5c30defaac8c5/include/linux/fs.h)) |
+| 修复完整性 | 9 | 覆盖点目录项输出失败、普通目录项缓冲区不足或用户访问失败、连续输出多个目录项、目录结束、名称缓冲区分配失败及读取错误路径。上游同时调整循环加锁位置和退出标签；候选通过保留基线的成对加解锁及 `out_unlocked` 清理，实现等效保护，未发现必要路径遗漏。([github.com](https://github.com/torvalds/linux/commit/ff84772fd45d486e4fc78c82e2f70ce5333543e6.patch)) |
+| 回归安全性 | 9 | 新增的无锁区域涉及点目录项输出，目录遍历仍受调用者的 inode 锁保护，读取 exFAT 目录状态仍持有 `s_lock`。名称缓冲区分配继续位于锁内，与基线一致；相较上游锁范围略大，但未发现由此新增的功能或兼容性问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8dba31b0a826e691949cd4fdfa5c30defaac8c5/fs/readdir.c)) |
+| 并发与资源安全 | 9 | 点目录项输出失败直接进入无锁清理，避免解锁未持有的 mutex；其他退出路径仍按实际持锁状态释放锁。名称缓冲区初始化后才可能提前退出，释放函数允许空指针；普通输出期间缓冲区保持有效，未发现新增死锁、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8dba31b0a826e691949cd4fdfa5c30defaac8c5/fs/exfat/dir.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

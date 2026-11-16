@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的调用链、回调及中断状态检查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 正确修复了 `fault_pending_wqh` 分支，但上游要求对 `fault_pending_wqh` 和 `event_wqh` 均在关中断后加锁。候选完全遗漏后者，仍保留经 AIO `ctx_lock → fd_wqh.lock → event_wqh.lock` 形成中断死锁的条件，未完整恢复安全不变量。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+| 语义正确性 | 7 | 已修改位置与上游一致，保留缺页入队、任务状态设置、唤醒、出队和释放的顺序；读路径内的普通加锁由外层 `fd_wqh` 关中断保护，无须机械替换。未发现候选已修改部分引入返回值或合法输入行为错误，但事件分支仍违反所需的中断状态约束。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+| 修复完整性 | 3 | 遗漏事件等待函数首次入队、睡眠后重新加锁，以及正常完成、信号中止和关闭退出的临界区；同时遗漏 fork 事件解析后重新获取事件锁的路径，包括创建 fd 失败后的重新入队及 fork 中止后的引用清理分支。上述位置均没有其他机制提供等效的关中断保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/345671ea0f9258f410eb057b9ced9cefbbe5dc78/fs/userfaultfd.c)) |
+| 回归安全性 | 8 | 候选采用上游相同的成对关中断加锁方式，相关临界区保留原有链表、唤醒和引用管理操作；嵌套等待队列操作使用保存并恢复中断状态的机制，未发现此次修改新增功能、兼容性或资源管理回归。事件锁遗漏属于原漏洞残留。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+| 并发与资源安全 | 3 | 缺页队列分支得到保护，但事件生产者及 fork 读取收尾仍可在开中断时持有 `event_wqh.lock`；结合读取线程和 AIO 的实际锁依赖，仍存在上游明确防范的跨 CPU 中断死锁场景。原有引用计数和清理逻辑没有消除这一锁依赖问题。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+
+补丁平均分：**5.0 / 10**。计算式：`(4 + 7 + 3 + 8 + 3) ÷ 5 = 5.0`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中位图的分配、使用和释放路径，最后按五项指标评分。
+上游在格式重置时无条件释放位图；候选补丁仅在 compose 宽高变化时释放，并修正了 selection 路径中的释放函数。我正在核对同尺寸时保留位图是否安全，以及释放时序是否受现有锁保护。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 在格式重置导致 compose 宽高变化时释放旧位图并清空指针，阻止后续按新尺寸读取旧分配，针对了上游修复的尺寸失配根因。比较宽高而非总面积，也覆盖了面积相同但行跨度变化的情况。([github.com](https://github.com/torvalds/linux/commit/560ccb75c2caa6b1039dec1a53cd2ef526f5bf03.patch)) |
+| 语义正确性 | 8 | 比较发生在单场高度折半之后，使用的是最终有效尺寸。同尺寸时保留位图虽与上游无条件清除不同，但位图按 overlay 窗口坐标解释，所需大小和行跨度不变，未发现该差异本身违反接口契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-vid-cap.c)) |
+| 修复完整性 | 8 | 修改位于公共格式重置函数，覆盖输入切换、制式、DV timings、webcam 格式及相关控制回调；尺寸变化后清空指针，使重复重置不会再次释放同一对象。未发现上游涉及的必要入口被遗漏，但验证主要来自静态源码审核。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-vid-cap.c)) |
+| 回归安全性 | 8 | 未增加分配、失败出口或回滚负担，原有参数检查和错误返回保持有效；selection 路径改用与 `vzalloc` 匹配的 `vfree`，消除了该路径原有的错误释放。未发现本次修改引入实质性功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-vid-cap.c)) |
+| 并发与资源安全 | 9 | ioctl 与采集线程由现有设备互斥锁串行化，尺寸更新到释放之间不会被位图读取线程穿插；释放后置空，与后续位图替换及设备销毁清理兼容。未引入额外锁顺序、引用计数或资源所有权变化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-core.c?raw=1)) |
+
+补丁平均分：**8.2 / 10**。计算式：`(8 + 8 + 8 + 8 + 9) ÷ 5 = 8.2`。

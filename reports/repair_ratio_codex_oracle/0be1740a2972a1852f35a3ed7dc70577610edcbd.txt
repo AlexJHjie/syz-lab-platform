@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的端口创建、失败清理和调用路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的是指定端口号冲突时，新分配端口未释放造成的内存泄漏。候选补丁在解锁后依据负返回值释放同一对象，恢复了失败分配必须回收的安全不变量，与上游等效。([github.com](https://github.com/torvalds/linux/commit/057849ccc3d898b8a2dc21933b50ed8fbddc963b.patch)) |
+| 语义正确性 | 10 | 基线中，分配后进入统一解锁出口的负返回值仅来自端口冲突；此时对象尚未加入链表，输出指针仍为 NULL。候选补丁保留 `-EBUSY`、端口计数和成功返回行为，调用者也会在失败时直接返回，不再访问对象。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/sound/core/seq/seq_ports.c)) |
+| 修复完整性 | 10 | 覆盖上游涉及的整个冲突失败路径，连续重复创建冲突端口也会逐次回收。参数错误、端口数量限制和分配失败均提前返回，没有待释放对象；自动选号及成功创建不会触发新增释放，未发现遗漏的必要回滚场景。([github.com](https://github.com/torvalds/linux/commit/057849ccc3d898b8a2dc21933b50ed8fbddc963b.patch)) |
+| 回归安全性 | 9 | 修改仅作用于未发布对象的失败清理，成功创建、回调安装和正常删除路径保持原有行为，源码审查未发现功能回归。现有一次 PoV 重放尚不足以验证正常功能及并发压力下的运行表现。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/sound/core/seq/seq_ports.c)) |
+| 并发与资源安全 | 10 | 冲突检查仍由原有锁保护；失败对象既未入链，也未交给调用者，因此解锁后释放不会与查询或删除竞争。回调和私有资源尚未安装，使用计数只是对象内嵌原子计数，无需执行正常端口销毁流程；未发现新增 UAF、重复释放或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/sound/core/seq/seq_ports.c)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

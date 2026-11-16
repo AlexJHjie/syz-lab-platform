@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并沿目标版本的相关调用路径核对候选补丁的覆盖范围与行为差异。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游在相同解析位置执行相同范围检查，恢复非紧凑 PLAIN、HEAD1、HEAD2 索引的 `clusterofs < 逻辑簇大小` 不变量，在异常偏移参与映射和长度计算前返回错误，消除了本次漏洞根因。([github.com](https://github.com/torvalds/linux/commit/cc4efd3dd2ac9f89143e5d881609747ecff04164.patch)) |
+| 语义正确性 | 9 | 保留合法偏移，包括零和簇大小减一，拒绝等于或超过簇大小的偏移，错误码与上游一致；未误伤 NONHEAD 使用簇大小作为哨兵的行为。以错误日志替代局部调试断言，不影响正常接口语义，目标版本外层仍保留调试错误断言。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b7b275e60bcd5f89771e865a8239325f86d9927d/fs/erofs/zmap.c?x=1)) |
+| 修复完整性 | 9 | 检查位于公共 legacy 索引加载函数，覆盖首次映射、NONHEAD 回溯、压缩长度探测、FIEMAP／READMORE 前向扫描及尾部查找；各调用点均检查错误。紧凑索引通过位掩码约束偏移，无需追加同类检查，未发现上游必要路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b7b275e60bcd5f89771e865a8239325f86d9927d/fs/erofs/zmap.c?x=1)) |
+| 回归安全性 | 9 | 合法镜像的解析和映射行为保持不变，主要差异是损坏索引触发错误日志。日志实现不改变文件系统状态；重复触发会增加日志输出，但现有证据不足以认定存在实质性功能或资源耗尽回归。([github.com](https://github.com/torvalds/linux/commit/cc4efd3dd2ac9f89143e5d881609747ecff04164.patch)) |
+| 并发与资源安全 | 9 | 新增失败分支沿既有路径传播，保留元数据解除映射、缓冲区释放、页面错误完成及惰性初始化锁释放；失败初始化不会发布成功标志。未增加共享状态、引用或资源所有权变更，静态核查未发现新增竞态、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b7b275e60bcd5f89771e865a8239325f86d9927d/fs/erofs/zmap.c?x=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

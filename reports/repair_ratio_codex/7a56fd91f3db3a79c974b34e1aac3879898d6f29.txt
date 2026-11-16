@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，再对照目标版本的表状态更新、提交及回滚路径检查候选补丁。
+
+上游修复的关键是让表启停使用链类型提供的注册、注销回调，并调整 dormant 标志的更新时序。候选补丁只在提交阶段增加了表代际状态检查；我会继续核对删除和回滚路径，判断这一检查能否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 1 | 上游修复的是表启停绕过链类型回调、错误地向通用 netfilter 核心注册或注销 NAT hook。候选仅检查表的代际活跃状态，未修正接口配对；对保留的活跃 NAT 表设置 dormant，仍会执行错误注销，根因未消除。([github.com](https://github.com/torvalds/linux/commit/1e9451cbda456a170518b2bfd643e2cb980880bf.patch)) |
+| 语义正确性 | 3 | `nft_is_active()` 判断代际可见性，不能代表 hook 注册状态。候选仍可能设置 dormant 却未实际注销 NAT hook；从 dormant 恢复时也仍绕过 NAT 注册回调，无法保证表标志与实际执行行为一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0aea6d5c5be33ce94c16f9ab2f64de1f481f424b/include/net/netfilter/nf_tables.h?raw=true)) |
+| 修复完整性 | 2 | 仅在提交时跳过已删除表的禁用操作。上游覆盖的正常禁用、重新启用、部分注册失败清理及事务撤销所使用的公共启停路径，均未获得等效修复。同一事务重复设置 dormant，表仍活跃时也不会被新增条件阻止。([github.com](https://github.com/torvalds/linux/commit/1e9451cbda456a170518b2bfd643e2cb980880bf.patch)) |
+| 回归安全性 | 7 | 就新增条件而言，提交前已经切换代际，待删除表会跳过禁用及 dormant 置位，使后续删除链仍能执行类型专用注销；保留表的原有分支不变。未发现这一条件本身引入实质性新回归，但该局部改善不能证明整体修复有效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0aea6d5c5be33ce94c16f9ab2f64de1f481f424b/net/netfilter/nf_tables_api.c?raw=true)) |
+| 并发与资源安全 | 2 | 相关操作仍受提交互斥锁保护，但 hook 生命周期缺陷保留：活跃 NAT 表进入 dormant 时错误注销，随后删除链会因 dormant 标志跳过正确注销，链释放后 NAT 核心仍可能持有其 hook 和私有指针，形成 UAF 风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0aea6d5c5be33ce94c16f9ab2f64de1f481f424b/net/netfilter/nf_tables_api.c)) |
+
+补丁平均分：**3.0 / 10**。计算式：**(1 + 3 + 2 + 7 + 2) ÷ 5 = 3.0**。

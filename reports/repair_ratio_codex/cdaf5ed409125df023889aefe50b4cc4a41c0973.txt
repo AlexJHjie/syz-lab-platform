@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再核对目标版本的创建、打开及失败清理路径，判断候选补丁是否提供等效修复。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 指定上游提交实际修复的是不可靠的 `noacsrules` 功能，通过移除该选项及权限检查、属性修改中的特殊分支恢复正常权限处理。候选仅调整新 inode 的实例化与解锁，权限绕过条件原样保留，未消除上游针对的根因。([github.com](https://github.com/torvalds/linux/commit/267a36ba30a7425ad59d20e7e7e33bbdcc9cfb0a.patch)) |
+| 语义正确性 | 2 | 候选的实例化替换符合辅助接口的设计用途，但未恢复上游要求的权限语义：`noacsrules` 下权限回调仍直接返回成功，属性修改仍设置 `ATTR_FORCE` 并清除 UID、GID、MODE 修改请求，可继续出现权限修改报告成功却未生效的行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/dcache.c)) |
+| 修复完整性 | 1 | 上游覆盖的挂载选项解析与展示、普通文件／目录／符号链接权限回调以及属性修改分支均未得到等效处理；已有对象的访问和属性修改也不经过候选修改的创建路径，因而不能由该改动获得保护。([github.com](https://github.com/torvalds/linux/commit/267a36ba30a7425ad59d20e7e7e33bbdcc9cfb0a.patch)) |
+| 回归安全性 | 8 | 就新增改动而言，实例化前已完成 inode 操作表、ACL 和必要数据初始化；失败回滚位于实例化之前，原有资源清理仍有效，原子创建打开仍在创建函数成功后执行。未发现明确的新功能回归；原有权限缺陷的保留已在前三项计分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ntfs3/inode.c)) |
+| 并发与资源安全 | 8 | `d_instantiate_new()` 在 inode 锁下完成关联、清除新建状态，并通过内存屏障和唤醒发布状态；删除末尾解锁避免重复解锁。后续 WSL 权限保存仍持有对象锁，失败路径仍使用 `discard_new_inode()`，未发现新增引用泄漏、重复释放或明确竞态。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/dcache.c)) |
+
+补丁平均分：**4.0 / 10**。计算式：`(1 + 2 + 1 + 8 + 8) ÷ 5 = 4.0`。

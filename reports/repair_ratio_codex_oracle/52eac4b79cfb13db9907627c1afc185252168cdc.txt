@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本中的相关调用路径、边界处理及资源清理逻辑。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 标准 MIDI 路径中，候选补丁在位移和端点状态更新前限制 jack 数量为不超过 16，与上游该部分等效。但遗漏 Roland 私有描述符路径，设备提供的输入、输出数量仍直接参与位移，越界位移根因依然可达。([github.com](https://github.com/torvalds/linux/commit/c06ccf3ebb7503706ea49fd248e709287ef385a3.patch)) |
+| 语义正确性 | 5 | 标准路径保留数量为 0、16 等边界行为，并正确跳过超限描述符。Roland 路径却仍接受超限数量：例如 17 会生成超出 16 位容量的掩码并被截断，32 会触发越界位移；未实现上游跳过非法描述符、继续寻找可用描述符的行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8653b778e454a7708847aeafe689bce07aeeb94e/sound/usb/midi.c)) |
+| 修复完整性 | 4 | 覆盖标准接口及 Roland 遇到标准类描述符后的回退路径，但 `QUIRK_MIDI_ROLAND` 可直接进入私有描述符解析并立即返回，完全绕过新增检查。上游对该路径的输入、输出数量均有独立检查，候选补丁没有等效保护。([github.com](https://github.com/torvalds/linux/commit/c06ccf3ebb7503706ea49fd248e709287ef385a3.patch)) |
+| 回归安全性 | 8 | 已修改路径的过滤位置、阈值和继续扫描行为均与上游一致，合法设备的端点配对和掩码计算保持原有行为。新增告警发生在描述符扫描中，未发现由此次修改引入的实质功能回归；Roland 漏修属于残留问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8653b778e454a7708847aeafe689bce07aeeb94e/sound/usb/midi.c)) |
+| 并发与资源安全 | 8 | 新检查发生在端点状态写入及后续资源创建之前，跳过时无需回滚；未引入共享状态修改、锁或引用计数操作。结合创建和失败处理路径，未发现此次修改新增竞态、重复释放或泄漏；遗漏路径的未定义行为已在根因与完整性项扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8653b778e454a7708847aeafe689bce07aeeb94e/sound/usb/midi.c)) |
+
+补丁平均分：**5.8 / 10**。计算式：`(4 + 5 + 4 + 8 + 8) ÷ 5 = 5.8`。

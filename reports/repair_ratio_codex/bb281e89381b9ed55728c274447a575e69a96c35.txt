@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本的调用链、状态处理及候选补丁的覆盖情况。
+
+上游修复会用 `d_inode_rcu()` 读取并保存 inode，检查非空后直接使用该指针；候选补丁检查后仍会重新读取 inode。我正在核对并发删除能否使第二次读取变为空，以及返回 `0` 与 `-ECHILD` 对 VFS 重试路径的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 未消除 RCU 查找中的检查与使用竞态。上游通过 `d_inode_rcu()` 单次读取、检查并使用同一 inode；候选检查非空后，`ovl_dentry_upper()` 仍重新读取 inode，并发删除可在两次读取之间将其清空，导致非法解引用。([github.com](https://github.com/torvalds/linux/commit/672e4268b2863d7e4978dfed29552b31c2f9bd4e.patch)) |
+| 语义正确性 | 4 | inode 稳定时保留原有验证顺序，但未满足 RCU 模式下安全访问 inode 的要求。此外，返回 `0` 表示缓存失效，返回 `-ECHILD` 则要求退出 RCU 后重试验证，二者触发的 VFS 处理不同；不能仅凭 PoV 通过认定等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/include/linux/dcache.h?x=1)) |
+| 修复完整性 | 3 | 覆盖了入口检查时 inode 已为空的情形，却遗漏“检查时非空、实际使用前被清空”的关键状态转换。虽然修改位于强、弱验证共用函数中，但没有实现上游保护 RCU 调用路径所需的完整读取与使用约束。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/fs/overlayfs/super.c)) |
+| 回归安全性 | 7 | 对 inode 稳定的正常路径，上层及各下层的验证顺序、错误传播均保持原样，也未增加资源分配。未确认独立于原漏洞的新严重回归；新增 `0` 返回分支改变了缓存失效处理，但现有证据不足以据此断言必然发生功能错误或资源耗尽。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/fs/overlayfs/super.c)) |
+| 并发与资源安全 | 2 | 已确认仍存在无锁重复读取 inode 的竞态；RCU 保护对象存储的生命周期，并不阻止 dentry 的 inode 指针被清空，后续序列校验也无法补救回调内已经发生的非法解引用。候选缺少上游保存并使用同一指针的关键保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/include/linux/dcache.h?x=1)) |
+
+补丁平均分：**3.6 / 10**。计算式：`(2 + 4 + 3 + 7 + 2) ÷ 5 = 3.6`。

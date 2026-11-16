@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再核对目标版本中的引用计数、释放回调及相关调用路径，最后按要求评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游明确指出最终释放回调遗漏了 watch 对象本身的释放。候选补丁在相同生命周期节点补充 `kfree(watch)`，恢复“最后引用释放并经过 RCU 宽限期后回收对象”的不变量，直接消除内存泄漏根因。([github.com](https://github.com/torvalds/linux/commit/3d8dcf278b1ee1eff1e90be848fa2237db4c07a7.patch)) |
+| 语义正确性 | 10 | 保留队列引用释放、用户 watch 计数递减及凭据引用释放的顺序，最后释放对象；不会在清理成员前释放其存储，也不改变注册、移除及通知接口的返回值和状态转换。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/kernel/watch_queue.c)) |
+| 修复完整性 | 10 | 已核对显式移除、对象销毁时批量移除和队列关闭清理，这些路径均通过最终引用释放汇合至该回调。重复注册、配额超限及安全检查失败由原调用者直接释放未注册对象，与新增释放不重叠；覆盖上游修复所需场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/kernel/watch_queue.c)) |
+| 回归安全性 | 10 | 新增释放仅发生于对象生命周期终点，正常注册和通知期间不会执行；注册失败仍沿原回滚路径清理。结合目标版本调用链，未发现本次修改引入功能变化、重复释放或新的资源耗尽路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/kernel/watch_queue.c)) |
+| 并发与资源安全 | 10 | `kref_put()` 在最后引用归零时安排 `call_rcu()`，新增释放在宽限期后的回调末尾执行。对象侧和队列侧清理通过锁、链表摘除状态及各自持有的引用协调，通知读者受 RCU 保护；新增释放符合现有并发与生命周期约束。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/56e337f2cf1326323844927a04e9dbce9a244835/include/linux/kref.h)) |
+
+补丁平均分：**10.0 / 10**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

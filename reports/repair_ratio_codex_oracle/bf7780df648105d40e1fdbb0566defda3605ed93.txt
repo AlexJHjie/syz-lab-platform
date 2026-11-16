@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本的发送路径和相关辅助函数，确认候选补丁的覆盖范围及行为差异。
+
+已读到上游完整补丁：它在解析 VLAN、更新网络头偏移之前补齐线性区；候选补丁则在 virtio 头转换后检查 GSO 包。我正在核对这两个时点之间的处理，以及失败后的 TX ring 状态和资源清理，判断是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 两条发送路径均在提交 GSO 包前补齐网络头偏移以内的数据，能够恢复触发此次 GSO 崩溃所需的线性 MAC 头约束，属于实质修复。但未像上游一样在更新 VLAN 网络头偏移时统一建立该约束。([github.com](https://github.com/torvalds/linux/commit/e9d3f80935b6607dcdc5682b00b1d4b28e0a0c5d.patch)) |
+| 语义正确性 | 8 | virtio 转换不会改写已解析的 VLAN 网络头偏移，因此延后补齐对成功发送的 GSO 包有效；失败则返回 `-EINVAL`，TX ring 按既有错误路径处理。与上游“补齐失败时不更新偏移”的行为存在差异，但未确认该差异造成接口错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/include/linux/virtio_net.h)) |
+| 修复完整性 | 6 | 覆盖普通发送和 TX ring 的实际 GSO 包，包括多层 VLAN 解析得到的偏移；但无 virtio 头或转换后非 GSO 的非线性 VLAN 包仍跳过补齐，网络头偏移仍可能超出线性区。这是相对上游的明确覆盖缺口，尚未证实这些遗漏状态会重现同一崩溃。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/include/linux/if_vlan.h?raw=true)) |
+| 回归安全性 | 8 | 成功补齐保留包内容与发送长度；新增失败分支复用已有释放和错误处理。TX ring 在启用丢弃模式时释放当前帧并继续，否则标记格式错误，未发现新增的正常发送或批量处理回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/include/linux/skbuff.h?review=2)) |
+| 并发与资源安全 | 8 | 补齐发生在 skb 交付发送端之前，TX ring 此时尚未增加 pending 计数或安装完成回调；失败沿已有路径释放 skb 和设备引用，保留原有锁及帧状态管理，未发现新增泄漏、重复释放或锁问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/net/packet/af_packet.c?raw=true)) |
+
+补丁平均分：**7.6 / 10**。计算式：`(8 + 8 + 6 + 8 + 8) ÷ 5 = 7.6`。

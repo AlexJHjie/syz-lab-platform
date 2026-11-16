@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并核对目标版本中等待队列的调用路径、引用计数和释放时序，再给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 恢复了“等待队列最后一个引用释放时必须回收对象”的不变量：等待者被信号中断并退出后，进入 catatonic 模式将剩余计数从 1 减至 0 时会释放对象，消除了上游指出的内存泄漏。该结论由引用生命周期核对支持，并非仅依据 PoV 通过。([github.com](https://github.com/torvalds/linux/commit/ccbe77f7e45dfb4420f7f531b650c00c6e9c7507.patch)) |
+| 语义正确性 | 10 | 保留失败状态 `-ENOENT`、名称释放和置空、等待者唤醒及管道关闭行为；先完成唤醒，再递减计数并按需释放，避免唤醒操作访问已释放的队列。仍有等待者时保留对象，由最后退出者回收，符合原有接口契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3b5e1590a26713a8c76896f0f1b99f52ec24e72f/fs/autofs/waitq.c)) |
+| 修复完整性 | 10 | 与上游完整 diff 的实质修改一致。结合目标源码，覆盖等待者全部提前退出、单个或多个等待者尚存，以及通知写入失败、两类 ioctl 和卸载触发的共同清理入口；正常应答仍由原释放路径处理，未发现上游必要场景遗漏。([github.com](https://github.com/torvalds/linux/commit/ccbe77f7e45dfb4420f7f531b650c00c6e9c7507.patch)) |
+| 回归安全性 | 10 | 核对了重复进入 catatonic 模式、正常应答先完成及守护进程重新连接的状态处理：原有状态检查、摘链和重新连接逻辑继续成立。新增释放仅发生于计数归零，未发现改变合法请求结果或破坏恢复流程的实质风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3b5e1590a26713a8c76896f0f1b99f52ec24e72f/fs/autofs/waitq.c)) |
+| 并发与资源安全 | 10 | 队列摘链和计数更新由同一 `wq_mutex` 串行化；catatonic 清理与正常应答不会对同一链表项重复释放。活动等待者持有各自引用，唤醒完成后才可能释放对象，且遍历前已保存下一项，避免本次修改引入 UAF、重复释放或残留泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3b5e1590a26713a8c76896f0f1b99f52ec24e72f/fs/autofs/waitq.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

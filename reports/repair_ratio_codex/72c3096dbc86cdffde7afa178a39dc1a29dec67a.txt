@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff 和目标版本的相关源码，核对锁、目录位置及退出路径后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 将 `dir_emit_dots()` 移至 `s_lock` 之外，消除了输出点目录项时因用户内存缺页形成的锁依赖环；普通目录项输出原本就先释放该锁，候选补丁恢复了与上游相同的关键安全不变量。([github.com](https://github.com/torvalds/linux/commit/ff84772fd45d486e4fc78c82e2f70ce5333543e6.patch)) |
+| 语义正确性 | 9 | 虽将 `cpos` 赋值移至点目录项输出之后，但成功时初始位置 0、1 均推进到 2，随后仍转换为磁盘偏移 0；其他位置不变。输出失败时直接退出，保留已完成的进度和回调错误处理，未发现返回值或续读语义错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8dba31b0a826e691949cd4fdfa5c30defaac8c5/include/linux/fs.h)) |
+| 修复完整性 | 9 | 覆盖点目录项部分输出、缓冲区不足、普通目录项连续输出及失败、空目录、目录结束和读取错误路径。上游将加锁统一移至循环入口；候选保留循环前加锁及输出后重新加锁，两者在必要路径上的锁保护等效，未发现实质遗漏。([github.com](https://github.com/torvalds/linux/commit/ff84772fd45d486e4fc78c82e2f70ce5333543e6.patch)) |
+| 回归安全性 | 9 | 新增的未加锁退出仅执行可处理空指针的名称缓冲区清理；点目录项输出仍受 VFS 持有的目录 inode 锁保护。位置转换、磁盘遍历和普通目录项输出机制均得到保留，未发现新增的功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8dba31b0a826e691949cd4fdfa5c30defaac8c5/fs/readdir.c)) |
+| 并发与资源安全 | 9 | 点目录项提前退出不会误解锁；分配失败、读取失败及目录结束仍经已持锁出口释放锁，普通输出失败经未持锁出口清理。名称缓冲区释放配对，元数据遍历继续受 `s_lock` 保护，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8dba31b0a826e691949cd4fdfa5c30defaac8c5/fs/exfat/dir.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

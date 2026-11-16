@@ -1,0 +1,11 @@
+我会读取上游提交的完整差异和目标版本的相关源码，核对密钥长度校验、解析前置条件及后续使用路径后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在实际复制密钥的 ADD、UPDATE 路径中，无论是否为 NULL 算法均检查长度，并扣除 8 字节密钥头，消除了上游指出的两类越界读取原因。解析器已保证扩展长度至少为一个单位，因此减一不会下溢，检查与上游的容量判断等效。([github.com](https://github.com/torvalds/linux/commit/4b66af2d6356a00e94bcdea3e7fea324e8b5c6f4.patch)) |
+| 语义正确性 | 6 | 保留了非 NULL 算法拒绝零位密钥、NULL 算法允许零位密钥的行为。但校验仅在状态转换函数内执行：例如 REGISTER 携带长度不足的密钥扩展时，候选补丁仍可成功并修改注册状态，上游则在分派前返回 EINVAL，存在明确的返回值和状态变化差异。([github.com](https://github.com/torvalds/linux/commit/4b66af2d6356a00e94bcdea3e7fea324e8b5c6f4.patch)) |
+| 修复完整性 | 6 | 已覆盖认证、加密两类密钥及 ADD、UPDATE 的全部密钥复制入口，但遗漏上游在公共解析器中对其他消息类型实施的统一验证。例如携带畸形密钥扩展的 FLUSH 仍能进入状态清除流程。该遗漏已确认，但相关处理函数不读取密钥内容，不能据此认定越界读取仍可触发。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/18b7fd1c93e5204355ddbf2608a097d64df81b88/net/key/af_key.c)) |
+| 回归安全性 | 9 | 对进入状态创建路径的合法密钥，容量判断与上游等价，保留字节取整、允许填充及 NULL 算法零长度行为；新增拒绝发生在状态分配之前。未发现本次修改引入合法功能退化或额外资源消耗。([github.com](https://github.com/torvalds/linux/commit/4b66af2d6356a00e94bcdea3e7fea324e8b5c6f4.patch)) |
+| 并发与资源安全 | 9 | 校验在既有配置互斥锁保护的调用链中、状态分配和密钥复制之前完成；失败直接返回，无新增资源需要回滚。后续状态初始化失败、添加或更新失败的引用释放流程保持完整，未发现新增竞态、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/18b7fd1c93e5204355ddbf2608a097d64df81b88/net/key/af_key.c)) |
+
+补丁平均分：**7.8**。计算式：**(9 + 6 + 6 + 9 + 9) ÷ 5 = 7.8**。

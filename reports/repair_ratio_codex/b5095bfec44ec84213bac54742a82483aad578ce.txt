@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再检查目标基线中的执行文件打开路径、回调及清理逻辑，最后按要求给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：带执行标志打开的文件必须是普通文件，并在特殊文件的打开回调执行前拒绝，阻断执行路径进入 FIFO 打开所导致的死锁。目标版本中 `__FMODE_EXEC` 是 `FMODE_EXEC` 的整数类型转换，检查效果等价。([github.com](https://github.com/torvalds/linux/commit/73601ea5b7b18eb234219ae2adf77530f389da79.patch)) |
+| 语义正确性 | 10 | 检查位置、拒绝条件、`-EACCES` 返回值及清理跳转均与上游等价；使用 `f_flags` 中的执行标志，与目标版本执行文件及共享库打开调用者传入的标志一致。([github.com](https://github.com/torvalds/linux/commit/73601ea5b7b18eb234219ae2adf77530f389da79.patch)) |
+| 修复完整性 | 10 | 检查位于共用的 `do_dentry_open()`，覆盖主执行文件、脚本解释器、ELF 解释器及 `uselib()`；`vfs_open()` 和 `finish_open()` 均汇入该检查，未发现相较上游遗漏的必要路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8c2ffd9174779014c3fe1f96d9dc3641d9175f00/fs/exec.c)) |
+| 回归安全性 | 10 | 普通文件执行及未带执行标志的普通打开保持原行为，`O_PATH` 提前返回也与上游一致；拒绝非普通文件时的错误优先级和回调执行顺序均与上游相同，未增加额外限制或副作用。([github.com](https://github.com/torvalds/linux/commit/73601ea5b7b18eb234219ae2adf77530f389da79.patch)) |
+| 并发与资源安全 | 10 | 拒绝发生在获取写访问、挂载写引用、文件操作引用及调用打开回调之前；已有路径引用通过 `cleanup_file` 配对释放并清空相关指针，不进入 FIFO 分配、引用计数及加锁路径，资源生命周期与上游等价。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8c2ffd9174779014c3fe1f96d9dc3641d9175f00/fs/open.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

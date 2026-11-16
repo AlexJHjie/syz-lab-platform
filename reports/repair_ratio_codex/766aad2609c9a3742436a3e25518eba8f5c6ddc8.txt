@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中的 USB 控制传输调用链和边界处理，最后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 已消除固定使用接收管道导致的方向不匹配：有数据的 IN 请求使用接收管道，OUT 请求使用发送管道。额外检查长度也符合目标版本 USB 核心对零长度控制传输的方向判定，属于根因修复。([github.com](https://github.com/torvalds/linux/commit/e9b667a82cdcfe21d590344447d65daed52b353b.patch)) |
+| 语义正确性 | 9 | 与上游的实质差异是零长度 IN 请求选择发送管道；目标版本核心明确将零长度控制传输按 OUT 处理，因此该差异正确。请求头、数据复制方向、实际传输长度返回及错误传播保持正确；上游提取 `is_in` 的重构并非必要保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2293be58d6a18cab800e25e42081bacb75c05752/drivers/usb/core/urb.c)) |
+| 修复完整性 | 9 | 覆盖有数据的 IN／OUT 以及两种请求方向的零长度场景；长度上限、分配失败、用户复制失败、传输失败和统一释放路径均保留。方向判断使用已复制到内核的局部请求，重复调用无需额外状态恢复，未发现上游必要保护的遗漏。([github.com](https://github.com/torvalds/linux/commit/e9b667a82cdcfe21d590344447d65daed52b353b.patch)) |
+| 回归安全性 | 9 | 正常 IN 数据接收行为保留，OUT 请求得到正确管道；零长度差异与核心规则一致，也未修改请求头。未发现本次变更引入的返回值、用户缓冲区处理或功能兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2293be58d6a18cab800e25e42081bacb75c05752/drivers/usb/class/usbtmc.c)) |
+| 并发与资源安全 | 9 | 新增变量仅在调用栈内使用；原有互斥锁和断连检查继续保护请求。同步传输在完成或超时取消后释放 URB，随后释放请求缓冲区；候选补丁未引入新的共享状态、引用计数变化或释放路径，未发现新增竞态、UAF 或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2293be58d6a18cab800e25e42081bacb75c05752/drivers/usb/class/usbtmc.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

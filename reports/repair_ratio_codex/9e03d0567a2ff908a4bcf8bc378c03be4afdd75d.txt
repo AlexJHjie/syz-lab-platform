@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、状态检查及清理路径，最后按指定格式评分。
+
+已读取上游提交说明和完整 diff：候选补丁与上游的实质检查一致，仅缺少解释性注释、日志首字母大小写不同。目标版本的源码页面有截断，正在尝试读取完整文件，以核对各调用者的错误处理和资源清理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：在获取 EA inode 前拒绝其编号与父 inode 相同，消除 inode 回收过程中等待自身完成释放的死锁根因。([github.com](https://github.com/torvalds/linux/commit/0f7bfd6f8164be32dbbdf36aa1e5d00485c53cd7.patch)) |
+| 语义正确性 | 10 | 检查位置、错误报告方式及返回值 `-EFSCORRUPTED` 均与上游一致；失败时尚未获取引用或修改 EA inode 状态，符合调用者的错误处理契约。差异仅为注释和日志首字母大小写，不影响修复语义。([github.com](https://github.com/torvalds/linux/commit/0f7bfd6f8164be32dbbdf36aa1e5d00485c53cd7.patch)) |
+| 修复完整性 | 10 | 检查位于共用获取函数，覆盖属性读取、设置与替换、批量引用增加及失败回滚、引用递减、inode 删除和配额清理；重复操作及事务重启后再次获取也会经过同一检查，未遗漏上游保护的路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/512dee0c00ad9e9c7ae9f11fc6743702ea40caff/fs/ext4/xattr.c?raw=true)) |
+| 回归安全性 | 10 | 对合法的不同编号 EA inode，原有校验、Lustre 兼容处理及引用管理保持原行为；对损坏的自引用，调用者按既有失败分支退出或跳过，处理效果与上游一致，未引入额外功能或资源副作用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/512dee0c00ad9e9c7ae9f11fc6743702ea40caff/fs/ext4/xattr.c?raw=true)) |
+| 并发与资源安全 | 10 | 提前检查避免进入 `iget_locked()` 对释放中父 inode 的等待；失败分支不获取新引用、不加锁、不分配资源，因此无需新增释放或回滚，也不会新增引用失衡、重复释放或锁顺序问题。([github.com](https://github.com/torvalds/linux/blob/512dee0c00ad9e9c7ae9f11fc6743702ea40caff/fs/inode.c)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

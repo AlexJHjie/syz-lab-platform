@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和差异，并核对目标基线中的相关调用与清理路径，再按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 5 | 补上注销操作，能够消除销毁后仍注册的 hook 引用；但上游要求“注销 → RCU 宽限期 → 销毁”，候选却在注销后立即销毁，未完整恢复对象释放前数据面必须停止访问的安全不变量。([github.com](https://github.com/torvalds/linux/commit/6069da443bf65f513bb507bb21e2f87cfb1ad0b6.patch)) |
+| 语义正确性 | 4 | 注销位置过晚。网络命名空间退出和所属 netlink socket 关闭路径中的既有 RCU 等待都发生在候选新增注销操作之前，不能保证注销时仍在执行的回调完成；因此不满足销毁接口所依赖的调用顺序。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9eaa88c7036eda3f6c215f87ca693594cf90559b/net/netfilter/nf_tables_api.c?x=1)) |
+| 修复完整性 | 4 | 两条整表释放路径最终都会执行新增注销，但均遗漏注销后的同步保护，尤其关闭所属 socket 时，设备仍可接收报文。正常事务删除和回滚已有独立的注销及延迟销毁机制，不能替代这两条路径缺失的保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9eaa88c7036eda3f6c215f87ca693594cf90559b/net/netfilter/nf_tables_api.c?x=1)) |
+| 回归安全性 | 6 | 未发现新增的返回值、事务状态或重复解绑错误，正常事务处理也未被修改；但合法的所属 socket 关闭操作仍可能与数据面访问重叠并导致内存安全故障，不能视为安全的替代修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9eaa88c7036eda3f6c215f87ca693594cf90559b/net/netfilter/nf_tables_api.c?x=1)) |
+| 并发与资源安全 | 2 | `nf_unregister_net_hook()` 不等待 RCU 读者退出，随后销毁函数直接释放流表及 hook；流表释放回调也没有补充相应等待。已进入的报文回调仍可能访问被清理或释放的流表，保留明确的 UAF 竞态窗口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9eaa88c7036eda3f6c215f87ca693594cf90559b/net/netfilter/core.c)) |
+
+补丁平均分：**4.2 / 10**。计算式：**(5 + 4 + 4 + 6 + 2) ÷ 5 = 4.2**。

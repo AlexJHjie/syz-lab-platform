@@ -1,0 +1,10 @@
+我会先读取上游提交的完整 diff，再对照目标版本的调用路径和清理逻辑核查候选补丁。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 覆盖上游替换的全部四处 `WARN_ON`，对长度不足的目录和文件记录返回 `-EIO`，在完整记录读写前终止处理，消除了恶意镜像触发警告乃至 panic、并继续处理短记录的问题；另增加类型字段读取前的长度检查。([github.com](https://github.com/torvalds/linux/commit/81b21c0f0138ff5a499eafc3eb0578ad2a99622c.patch)) |
+| 语义正确性 | 9 | 短记录的拒绝行为与上游等效；写入成功时 `res` 已由成功的目录查找赋为零，不存在未初始化返回值。额外透传初始化和查找错误，符合调用者的错误返回契约。省略上游新增日志降低了诊断信息，但不影响安全语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/08ad43d554bacb9769c6a69d5f771f02f5ba411c/fs/hfsplus/catalog.c?review=1)) |
+| 修复完整性 | 9 | 上游涉及的目录、文件读取及目录、数据分支写回均得到保护，还补充了资源分支写回检查。短记录写回失败会跳过实际修改和新增脏标记，读取失败由调用者释放查找上下文并执行 inode 创建失败清理，未发现必要路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/08ad43d554bacb9769c6a69d5f771f02f5ba411c/fs/hfsplus/inode.c)) |
+| 回归安全性 | 9 | 合法记录仍执行原有读写和脏标记流程，未链接 inode 的跳过行为保持不变；新增检查仅拒绝不足以容纳所需字段或结构的记录。查找失败由原先静默成功改为报告错误，未发现由此破坏正常功能的证据；验证依据为源码审查及题述一次 PoV，尚无广泛运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/08ad43d554bacb9769c6a69d5f771f02f5ba411c/fs/hfsplus/inode.c)) |
+| 并发与资源安全 | 9 | 长度检查和写回继续处于目录树互斥锁保护内；初始化失败直接返回，初始化成功后的新增失败出口统一执行 `hfs_find_exit`，释放节点引用、查找缓冲并解锁。读取提前返回也由调用者完成对应清理，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/08ad43d554bacb9769c6a69d5f771f02f5ba411c/fs/hfsplus/bfind.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并对照目标版本源码检查候选补丁的路径覆盖和行为差异。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 能阻止零容量 zram 的非零长度请求访问未初始化或已清理的存储表，但通用块层“容量为零时跳过越界检查”的根因仍然存在，其他块设备未获得上游提供的保护。属于有效的局部修复。([github.com](https://github.com/torvalds/linux/commit/3eb96946f0be6bf447cbdf219aba22bc42672f92.patch)) |
+| 语义正确性 | 6 | 非零长度请求的范围判断正确，先检查长度再做减法，可避免下溢；失败时通过 `bio_io_error()` 完成请求也合理。但上游明确保留零扇区请求的豁免，候选会拒绝零容量设备上的零长度读写，以及起始扇区超过容量的零长度请求，改变原本成功完成的行为。([github.com](https://github.com/torvalds/linux/commit/3eb96946f0be6bf447cbdf219aba22bc42672f92.patch)) |
+| 修复完整性 | 3 | 在 zram 内统一覆盖读、写、discard 和 write-zeroes 分派入口，初始化失败后容量仍为零的状态也能被拦截；但没有修复通用提交路径，无法覆盖上游保护的其他零容量设备及零长度分区。整盘 `disksize` 检查也不能替代分区自身的容量检查。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/v6.4-rc3/drivers/block/zram/zram_drv.c)) |
+| 回归安全性 | 6 | 已初始化 zram 的正常范围内请求可保持原有处理方式，新增检查不分配资源；已确认的行为回归主要是额外拒绝零长度请求。不能将此扩大为普通纯 flush 失败，因为该版本块层会提前成功完成 zram 不支持缓存刷新的纯 flush 请求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/v6.4-rc3/drivers/block/zram/zram_drv.c)) |
+| 并发与资源安全 | 8 | 拒绝路径在进入存储表操作和 I/O 记账前完成 bio，没有新增引用、锁或分配，也未发现新增重复完成或泄漏。既有重置路径通过打开者检查、禁止新打开和同步待处理 I/O 维护生命周期；容量检查本身并未提供额外的生命周期同步，不能据此宣称解决了任意并发释放问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/v6.4-rc3/drivers/block/zram/zram_drv.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(4 + 6 + 3 + 6 + 8) ÷ 5 = 5.4`。

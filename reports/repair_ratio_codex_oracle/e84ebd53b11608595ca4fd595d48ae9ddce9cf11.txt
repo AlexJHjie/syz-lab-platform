@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再核对目标版本的解析、错误处理及调用路径，最后按要求评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游在相同位置检查实际生成的谓词数量，在 `N=0` 时返回 `-EINVAL`，阻止 `prog[N-1]` 越界访问及后续非法遍历，恢复相同安全不变量。([github.com](https://github.com/torvalds/linux/commit/70303420b5721c38998cf987e6b7d30cc62d4ff1.patch)) |
+| 语义正确性 | 9 | 返回值、错误位置和失败退出路径与上游一致。区别是复用 `INVALID_FILTER`，显示“Meaningless filter expression”，未提供上游新增的“No filter found”专用诊断；错误拒绝行为正确，但诊断精确性稍逊。([github.com](https://github.com/torvalds/linux/commit/70303420b5721c38998cf987e6b7d30cc62d4ff1.patch)) |
+| 修复完整性 | 9 | 检查位于公共解析器，覆盖事件、子系统及 perf 过滤器创建路径，包括仅含否定符而未生成谓词的输入。预扫描确定无谓词时原有的空程序处理仍保留；未发现上游安全保护路径遗漏，仅缺专用错误分类。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b284d4d5a6785f8cd07eda2646a95782373cd01e/kernel/trace/trace_events_filter.c?audit=1)) |
+| 回归安全性 | 9 | 新分支仅拒绝进入程序收尾阶段时仍无谓词的情况；正常表达式、清除过滤器、重复设置及错误后的替换行为保持原有逻辑。源码检查未发现新增功能回归，但一次 PoV 重放不足以验证完整兼容性。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b284d4d5a6785f8cd07eda2646a95782373cd01e/kernel/trace/trace_events_filter.c?audit=1)) |
+| 并发与资源安全 | 10 | 新增失败分支通过既有清理出口释放三个临时数组；此时尚未生成谓词对象，也未发布程序指针。调用者继续沿用原有错误清理、互斥及 RCU 同步机制，未引入新的泄漏、重复释放或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b284d4d5a6785f8cd07eda2646a95782373cd01e/kernel/trace/trace_events_filter.c?audit=1)) |
+
+补丁平均分：**9.4**。计算式：`(10 + 9 + 9 + 9 + 10) ÷ 5 = 9.4`。

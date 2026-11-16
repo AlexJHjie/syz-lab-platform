@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、失败清理路径及 fscrypt 资源生命周期。
+
+上游在正常卸载时保留密钥销毁，并在超级块最终释放时增加兜底；候选补丁则在 `s_root` 为空的关闭分支补做销毁。我正在核对挂载失败、根目录建立后再回滚，以及 F2FS 重试路径是否都能获得等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是密钥环已创建，但挂载失败后因 `s_root` 为空而跳过销毁。候选补丁直接补齐该分支；结合目标版本的调用链，可恢复失败挂载必须释放密钥环的安全不变量，与上游最终释放时兜底的方案达到等效效果。([github.com](https://github.com/torvalds/linux/commit/ccd30a476f8e864732de220bd50e6f372f5ebcab.patch)) |
+| 语义正确性 | 9 | 正常卸载仍在 inode 驱逐后、文件系统清理和块设备释放前销毁密钥；新增分支仅处理无根目录的关闭状态，不改变挂载返回值及合法操作行为。销毁函数允许密钥环为空，并在释放后清空指针。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c86114194e644b6da9107d75910635c9e87179e/fs/super.c)) |
+| 修复完整性 | 9 | 已核对 ext4、F2FS 的密钥添加、挂载失败和根目录建立后回滚路径：失败返回后均经关闭回调到达新增分支；F2FS 内部重试结束后也进入相应清理。虽未增加上游的最终释放兜底，但在目标版本相关实际路径中未发现由此造成的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c86114194e644b6da9107d75910635c9e87179e/fs/ext4/super.c)) |
+| 回归安全性 | 9 | 两个分支互斥，保留正常卸载的原有执行顺序。失败挂载仅添加测试主密钥时，尚未准备的内联加密密钥会直接跳过设备访问，因此不会因文件系统私有状态已回滚而新增无效访问；未发现相关功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c86114194e644b6da9107d75910635c9e87179e/fs/crypto/keyring.c?audit=1)) |
+| 并发与资源安全 | 9 | 新增销毁发生在最终活动引用归零、持有 `s_umount` 写锁的关闭路径，并位于获取 `sb_lock` 之前；沿用现有引用释放、秘密擦除和 RCU 回收机制。空指针检查及释放后置空也避免重复销毁，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c86114194e644b6da9107d75910635c9e87179e/fs/super.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

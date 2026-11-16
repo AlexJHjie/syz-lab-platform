@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的相关调用与清理路径，最后按五项指标评分。
+
+已读到上游完整补丁：它在挂载时补充拒绝负数 `db_agl2size`，并保留原有上界检查。候选补丁改用按映射大小计算的值做严格相等校验；我正在核对该计算的边界，以及它是否会拒绝合法文件系统状态。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 在发布内存中的分配映射前校验，能拒绝所有负数 `db_agl2size`，消除上游报告的负移位根因，保护后续分配、释放及回滚中的共同使用点。但其计算值校验并未完全恢复上游规定的取值范围。([github.com](https://github.com/torvalds/linux/commit/fad376fce0af58deebc5075b8539dc05bf639af3.patch)) |
+| 语义正确性 | 5 | 将范围检查收紧为严格相等存在实际边界错误：目标版本的 `dbGetL2AGSize(2^20)` 返回 14，而映射大小为 `2^20`、组大小为 `2^13`、共 128 组的配置可合法覆盖整个映射，却会被候选补丁以 `-EINVAL` 拒绝。该辅助函数不能直接作为唯一合法值的判定标准。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/jfs/jfs_dmap.c?raw=true)) |
+| 修复完整性 | 6 | 共同入口的负值防护及错误清理均已覆盖，但遗漏上游保留的上界约束：由目标源码可推得，当 `db_mapsize = MAXMAPSIZE = 2^43` 时，辅助函数返回 37，候选允许 `db_agl2size = 37`，而上游明确拒绝大于 36 的值。因此不能认定与上游保护等效。([github.com](https://github.com/torvalds/linux/commit/fad376fce0af58deebc5075b8539dc05bf639af3.patch)) |
+| 回归安全性 | 5 | 严格相等检查把辅助函数在二次幂边界上的计算偏差引入挂载准入，造成合法分配组配置无法挂载；只读转读写的重新挂载也会再次经过此检查。这是候选新增的兼容性问题，不能由一次 PoV 通过排除。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/jfs/jfs_dmap.c?raw=true)) |
+| 并发与资源安全 | 9 | 新增检查发生在描述符发布和锁初始化之前；失败时释放 metapage 与新分配的描述符，首次挂载调用者随后清理特殊 inode，不会再次调用 `dbUnmount` 释放该描述符。未发现新增锁顺序、引用计数或资源释放问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/jfs/jfs_dmap.c)) |
+
+补丁平均分：**6.6 / 10**。计算式：`(8 + 5 + 6 + 5 + 9) ÷ 5 = 6.6`。

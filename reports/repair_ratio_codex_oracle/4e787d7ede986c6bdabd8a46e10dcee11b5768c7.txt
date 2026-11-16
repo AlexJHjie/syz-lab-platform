@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用及清理路径，最后按指定格式给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的资源所有权不变量：主参数缓冲区由 `mbuf` 保存，数组缓冲区由 `array_buf` 保存，避免主参数超过 128 字节且包含数组时，第二次分配覆盖第一次分配的地址。两块内存均得到释放，直接消除了泄漏根因。([github.com](https://github.com/torvalds/linux/commit/fb18802a338b36f675a388fc03d2aa504a0d0899.patch)) |
+| 语义正确性 | 10 | 数组的原生及 compat 输入、回调参数中的数组指针、输出拷贝均一致改用 `array_buf`；保留原有用户指针恢复时序、错误码转换及错误时仍需回写结果的行为。与上游的差异仅为声明和排版，不影响接口语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a409ed156a90093a03fe6a93721ddf4c591eac87/drivers/media/v4l2-core/v4l2-ioctl.c)) |
+| 修复完整性 | 10 | 覆盖 overlay clips、多平面缓冲区、EDID 和扩展控制数组；核对了主参数输入失败、数组校验失败、数组分配或输入失败、回调返回不支持、其他回调错误及输出失败路径，均能到达正确清理出口，与上游保护范围一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a409ed156a90093a03fe6a93721ddf4c591eac87/drivers/media/v4l2-core/v4l2-ioctl.c)) |
+| 回归安全性 | 10 | 保留原有数组数量限制、分配大小、调用顺序、原生及 compat 转换和回写策略；无数组及主参数使用栈缓冲区的路径仅增加对空指针的释放。未发现候选补丁相对上游引入的功能或兼容性差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a409ed156a90093a03fe6a93721ddf4c591eac87/drivers/media/v4l2-core/v4l2-ioctl.c)) |
+| 并发与资源安全 | 10 | 两个分配地址分别保存在每次调用的局部变量中，在回调和必要回写结束后各释放一次；数组分配失败也不会丢失主参数地址。正常及提前退出路径均无新增泄漏、重复释放或释放后使用，现有 ioctl 锁定与解锁流程保持完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a409ed156a90093a03fe6a93721ddf4c591eac87/drivers/media/v4l2-core/v4l2-ioctl.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

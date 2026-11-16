@@ -1,0 +1,10 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的分配调用链与候选补丁的行为差异。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 在已获取的实际策略为 `MPOL_BIND` 时，于 `policy_node()` 和分配前清除 `__GFP_THISNODE`，确实消除了该路径的标志冲突及告警，并允许从绑定节点集合分配；但未恢复上游同时修复的 THP 节点选择与回退规则，因此仅完成部分根因修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/cf76c364a1e1e5224af80edf70a1e3023e1fcf8c/mm/mempolicy.c)) |
+| 语义正确性 | 4 | 上游在当前节点属于绑定集合时仅尝试该节点，失败后交由调用者回退；候选补丁无条件清除绑定策略的节点限制，允许改从集合内其他节点分配。另外，匿名 THP 的交错策略分支提前返回，仍携带调用者设置的 `__GFP_THISNODE`，未恢复上游允许的节点回退行为。([github.com](https://github.com/torvalds/linux/commit/356ff8a9a78fb35d6482584d260c3754dcbdf669.patch)) |
+| 修复完整性 | 3 | 未实现 THP 专用的策略判断，也未通过其他机制覆盖同等场景：`shmem_alloc_hugepage()` 和迁移回调 `new_page()` 仍允许非交错策略的大页跨节点回退；匿名缺页及写时复制的交错策略也保留了过强限制。遗漏的是上游明确修复的实际调用路径。([github.com](https://github.com/torvalds/linux/commit/356ff8a9a78fb35d6482584d260c3754dcbdf669.patch)) |
+| 回归安全性 | 5 | 已确认存在行为偏差：对于包含当前节点的多节点绑定策略，候选补丁会使匿名 THP 在当前节点分配失败后尝试远端节点，而上游要求保持节点局部性并进入原有失败回退流程。这会改变页面放置及大页／普通页选择，存在实际性能回归风险；未据此推断资源耗尽。([github.com](https://github.com/torvalds/linux/commit/356ff8a9a78fb35d6482584d260c3754dcbdf669.patch)) |
+| 并发与资源安全 | 8 | 判断使用本次分配已取得的策略对象，未增加两次策略查询之间的竞态窗口；原有共享策略引用、分配后的条件释放，以及调用者失败清理仍然保留。未发现本次修改引入新的 UAF、重复释放、泄漏或锁顺序问题，但这一点不能弥补分配语义和覆盖范围的缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/cf76c364a1e1e5224af80edf70a1e3023e1fcf8c/mm/mempolicy.c)) |
+
+补丁平均分：**5.2 / 10**。计算式：`(6 + 4 + 3 + 5 + 8) ÷ 5 = 5.2`。

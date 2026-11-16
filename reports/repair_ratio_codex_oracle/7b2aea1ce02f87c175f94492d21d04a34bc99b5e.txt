@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径及边界处理后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 在公共插入函数中拒绝 `[0, U64_MAX]`，能阻止区间长度溢出为零，恢复已插入映射长度非零的不变量，从而消除原漏洞中访问检查循环不前进的根因；但未保留上游通过拆分支持该区间的行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e6251ab4551f51fa4cee03523e08051898c3ce82/drivers/vhost/iotlb.c)) |
+| 语义正确性 | 4 | 上游保留全地址区间映射能力，候选直接返回错误；零长度检查放在默认处理函数中，其 `-EINVAL` 又被写入入口转换为 `-EFAULT`，与上游直接向用户返回 `-EINVAL` 不同。([github.com](https://github.com/torvalds/linux/commit/e2ae38cf3d91837a493cb2093c87700ff3cbe667.patch)) |
+| 修复完整性 | 4 | 未覆盖 `dev->msg_handler` 回调分支。vDPA 的 UPDATE 已有零长度检查，但 INVALIDATE 没有：`iova=0,size=0` 仍可进入回调，将软件撤销范围计算为整个地址空间；上游在分派前拒绝该消息。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e6251ab4551f51fa4cee03523e08051898c3ce82/drivers/vhost/vhost.c)) |
+| 回归安全性 | 5 | 普通非零、无溢出区间仍沿原路径处理，但公共映射接口新增全地址区间拒绝行为，破坏上游明确保留的边界功能；额外的溢出检查不能补偿这一兼容性差异。([github.com](https://github.com/torvalds/linux/commit/e2ae38cf3d91837a493cb2093c87700ff3cbe667.patch)) |
+| 并发与资源安全 | 7 | 新检查位于分配、淘汰和加锁之前，未发现新增锁失衡、重复释放或插入失败残留。不过，遗漏的 vDPA 零长度 INVALIDATE 可继续进入删除映射、解除页面固定或释放文件引用的路径，缺少上游提供的清理入口保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e6251ab4551f51fa4cee03523e08051898c3ce82/drivers/vhost/iotlb.c)) |
+
+补丁平均分：**5.6 / 10**。计算式：`(8 + 4 + 4 + 5 + 7) ÷ 5 = 5.6`。

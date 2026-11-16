@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中 IPv4、IPv6 的分片分配及错误处理路径，最后按五项指标评分。
+
+候选补丁通过重新划分线性区和分页区，使 IPv4 新分片中的 `copy` 归零，阻止剩余长度被错误增加。它没有加入上游的迭代器余量检查；目前查到的 splice 调用链会按实际数据量构造迭代器，尚不能据此认定漏洞仍可触发。我也在核对 IPv6 扩展头和失败清理是否受影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 将旧分片迁移的 `fraggap` 纳入线性区，并从分页区扣除，使 IPv4 新分片的 `copy` 归零，消除了负值导致偏移回退、剩余长度增加及无限循环的根因，属于等效的算术修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/net/ipv4/ip_output.c)) |
+| 语义正确性 | 9 | 迁移数据获得对应的线性空间，且不再被算作本次输入；后续 splice 仍按实际返回字节数更新长度。IPv6 的扩展头、尾部预留及校验和处理与该调整相容，未发现返回值或合法发送行为被破坏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/net/ipv4/ip_output.c)) |
+| 修复完整性 | 8 | 覆盖分片迁移、同一 cork 中多次追加及分页分配路径，并处理 IPv6 对应计算。但缺少上游对 `copy` 超出迭代器余量时返回 `-EIO` 的显式保护；已查调用链按实际数据量传参，尚未发现修正后仍可触发该失配的路径，因此这是防御覆盖差异，不能直接判定漏洞残留。([github.com](https://github.com/torvalds/linux/commit/0f71c9caf26726efea674646f566984e735cc3b9.patch)) |
+| 回归安全性 | 9 | `fraggap=0` 时行为保持一致；非零时增加的线性空间用于容纳已有迁移数据，分片总长度保持一致。普通复制、分页复制和零拷贝仍沿原有分支执行，静态检查未发现本次修改引入功能错误或无界资源增长。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/net/ipv4/ip_output.c)) |
+| 并发与资源安全 | 9 | 新分配大小与线性写入长度相匹配；既有 socket 锁、页面引用及 skb 所有权关系保持完整。分配失败、复制失败和 splice 错误仍进入原有记账及清理流程，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/net/ipv4/udp.c?raw=1)) |
+
+补丁平均分：**8.8 / 10**。计算式：`(9 + 9 + 8 + 9 + 9) ÷ 5 = 8.8`。

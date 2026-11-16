@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中的调用链、状态变化及清理路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：即使事务列表已清空，只要模块请求列表仍有残留，网络命名空间退出时仍执行清理，消除自动加载后重放失败造成的请求对象泄漏及告警。([github.com](https://github.com/torvalds/linux/commit/03c1f1ef1584c981935fab2fa0c45d3e43e2c235.patch)) |
+| 语义正确性 | 10 | 目标版本的 `__nf_tables_abort(..., NFNL_ABORT_NONE)` 支持空事务列表，并进入模块请求清理分支；不会再次加载模块，也不会因验证失败提前返回，清理顺序与上游一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/net/netfilter/nf_tables_api.c)) |
+| 修复完整性 | 10 | 覆盖事务列表非空、仅模块请求列表非空、两者均非空及均为空的状态；尤其覆盖自动加载回滚后重放时克隆 skb 失败的遗漏路径。清理函数遍历全部请求，不局限于单个请求或一次重放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/net/netfilter/nfnetlink.c)) |
+| 回归安全性 | 9 | 新增执行路径仅处理退出时残留的模块请求，继续复用既有回滚与表释放流程；正常事务及自动加载重放行为保持一致。源码核对未发现实质性回归，但一次 PoV 重放不足以充分验证运行时回归。([github.com](https://github.com/torvalds/linux/commit/03c1f1ef1584c981935fab2fa0c45d3e43e2c235.patch)) |
+| 并发与资源安全 | 10 | 列表检查及清理均在既有 `commit_mutex` 保护下进行；使用内部回滚函数避免重复解锁，保留 RCU 同步及事务释放顺序。模块请求逐项摘链并释放，空列表可安全重复清理，修复范围内未发现重复释放或新增竞态。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/net/netfilter/nf_tables_api.c)) |
+
+补丁平均分：**9.8 / 10**。计算式：**(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8**。

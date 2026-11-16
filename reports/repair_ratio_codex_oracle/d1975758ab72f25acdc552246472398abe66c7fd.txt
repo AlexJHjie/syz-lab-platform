@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的 GUP 调用链、返回值约定及溢出处理。
+
+上游完整 diff 只修改了溢出分支的返回值，候选补丁与这项实质修改一致。我正在核对基线中各个 fast GUP 入口的错误传播和调用方清理逻辑，确认这一修改在目标版本中的语义。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游根因是地址范围加法溢出时返回 0，无法向调用方明确表示参数错误。候选补丁同样返回 `-EOVERFLOW`，恢复了该错误路径的返回值契约，与上游实质修复等效。([github.com](https://github.com/torvalds/linux/commit/9883c7f84053cec2826ca3c56254601b5ce9cdbe.patch)) |
+| 语义正确性 | 10 | 基线中的三个 fast GUP 入口均直接传播公共函数的返回值；候选补丁在溢出时提供准确错误码，正常取页、部分成功及慢路径失败时返回已获取页数的语义均得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/825a0714d2b3883d4f8ff64f6933fb73ee3f1834/mm/gup.c?raw=true)) |
+| 修复完整性 | 10 | 修改位于公共参数检查处，同时覆盖 `get_user_pages_fast()`、`get_user_pages_fast_only()` 和 `pin_user_pages_fast()` 的对应溢出路径，包括重复调用及分批操作中的后续调用；上游此次修改没有其他状态转换或清理路径需要移植。([github.com](https://github.com/torvalds/linux/commit/9883c7f84053cec2826ca3c56254601b5ce9cdbe.patch)) |
+| 回归安全性 | 10 | 行为变化限定在原有溢出分支，合法范围的访问检查、快速取页及慢路径回退保持原样。已核对的 RDMA 调用方会将负返回值送入既有释放和记账回滚流程，符合错误处理契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/825a0714d2b3883d4f8ff64f6933fb73ee3f1834/mm/gup.c?raw=true)) |
+| 并发与资源安全 | 10 | 溢出返回发生在页表遍历、页面引用或 pin 获取及实际加锁之前，本次调用无需新增资源回滚；既有 pinned 标志设置时序不变，调用方也能通过负返回值清理此前批次的资源。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/825a0714d2b3883d4f8ff64f6933fb73ee3f1834/mm/gup.c?raw=true)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

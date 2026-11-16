@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本的清理调用链及析构回调，确认候选补丁的覆盖范围。
+
+候选补丁覆盖了上游修改的全部清理入口；唯一的代码差异是保留了 `cleanup_entry` 的 `inline` 声明。目标版本的 RATEEST 析构回调会用 `par.net` 查找命名空间资源并加锁，因此传入规则所属的命名空间能直接修复根因。我会继续核对表卸载时的同步和资源释放顺序。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：析构参数中的网络命名空间必须与规则初始化时一致。候选补丁显式初始化 `par.net`，消除了 RATEEST 等析构回调使用未初始化指针的根因。([github.com](https://github.com/torvalds/linux/commit/212e7f56605ef9688d0846db60c6c6ec06544095.patch)) |
+| 语义正确性 | 10 | 各入口传入规则所属的 `net`，初始化与析构的命名空间一致，保留返回值、析构顺序及失败处理语义。相较上游仅保留 `inline` 声明，不构成行为差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e69ec487b2c7c82ef99b4b15122f58a2a99289a3/net/ipv4/netfilter/arp_tables.c?audit=1)) |
+| 修复完整性 | 10 | 完整覆盖上游处理的翻译失败部分回滚、成功替换后的旧表清理、原生及兼容替换失败清理、钩子注册失败回滚和正常注销；兼容翻译也通过公共翻译路径获得保护，未发现遗漏入口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e69ec487b2c7c82ef99b4b15122f58a2a99289a3/net/ipv4/netfilter/arp_tables.c?audit=1)) |
+| 回归安全性 | 9 | 修改集中于补齐析构上下文，原有规则遍历、成功初始化条目的回滚范围、模块引用及计数器释放顺序均得到保留。源码核对未发现新增功能回归；现有动态验证仅包含一次 PoV 重放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e69ec487b2c7c82ef99b4b15122f58a2a99289a3/net/ipv4/netfilter/arp_tables.c?audit=1)) |
+| 并发与资源安全 | 9 | 正确的 `net` 使 RATEEST 析构使用所属命名空间的互斥锁，保持共享估计器引用递减、归零移除及 RCU 延迟释放规则；表替换的同步机制和资源释放次数未被改变。静态调用链核对充分，但缺少并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e69ec487b2c7c82ef99b4b15122f58a2a99289a3/net/netfilter/xt_RATEEST.c)) |
+
+补丁平均分：**9.6**。计算式：**(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6**。

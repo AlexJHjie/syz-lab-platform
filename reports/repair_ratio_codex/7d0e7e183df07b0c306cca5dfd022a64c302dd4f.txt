@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本中的调用路径、缓冲区边界及返回值语义后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 上游确认根因为局部指针 `text` 在逐行处理时前移，却仍以累计长度 `len` 写入终止符，导致写错位置乃至越界。候选补丁与上游实质修复一致，改用稳定的缓冲区基址，消除了这一根因。([github.com](https://github.com/torvalds/linux/commit/08d60e5999540110576e7c1346d486220751b7f9.patch)) |
+| 语义正确性 | 10 | 在目标版本中，`len` 表示从缓冲区起点累计的有效输出长度。修改后终止符恰好写在输出末尾，返回值仍不包含终止符；前缀、换行、截断及零容量不写入的契约均得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk.c)) |
+| 修复完整性 | 10 | 修复位于所有相关调用者共用的函数，覆盖 syslog 普通及批量读取、控制台输出、kmsg 单条及批量转储。多行、截断后退出、空行、小容量以及批量转储中重新设置缓冲区起点的场景，均使用当前记录的正确基址终止，无上游修复路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk.c)) |
+| 回归安全性 | 10 | 修改仅纠正终止符位置，原有空间检查保证非零容量时该位置在界内；有效文本、返回长度、读取游标、部分读取和错误清理逻辑均保持原有行为。根据目标源码核对，未发现本次修改引入的功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk.c)) |
+| 并发与资源安全 | 10 | 终止符写入调用者提供的输出缓冲区，恢复了写入范围约束；未增加分配、释放、引用或共享状态操作。syslog 与转储的现有锁、控制台缓冲区的串行化及无锁转储接口的调用约束均未改变，未发现新增竞态或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk_ringbuffer.h)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

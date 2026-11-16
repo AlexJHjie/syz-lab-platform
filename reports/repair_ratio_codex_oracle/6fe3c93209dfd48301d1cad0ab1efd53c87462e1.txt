@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 将读文件失败、解压失败两个提前返回分支统一导向 `idempotent_complete()`，确保栈上幂等节点在返回前移出哈希表，并唤醒等待者，消除了悬空栈节点这一安全根因；与上游拆分辅助函数的实现具有等效保护。([github.com](https://github.com/torvalds/linux/commit/f1962207150c8b602e980616f04b37ea4e64bb9f.patch)) |
+| 语义正确性 | 8 | 两个失败分支均先保存原错误码，再完成幂等操作；并发等待者获得相同结果，正常加载与无效文件描述符的处理保持正确。但仍将负错误码加入 `invalid_kread_bytes`，违反字节统计语义，上游已删除该更新。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+| 修复完整性 | 8 | 覆盖读文件失败、解压失败及 `load_module()` 成功或失败后的完成处理；等待分支由执行加载的线程负责摘链和唤醒，后续重试不会遇到残留节点。安全修复路径完整，但遗漏了上游同时修复的错误字节统计问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+| 回归安全性 | 9 | 新增跳转仅在原错误返回前补上完成处理，不继续执行加载，也不改变原错误码。读文件失败的缓冲区释放、解压失败的页面清理及压缩缓冲区释放仍由原路径完成，未发现新增功能错误或重复释放；统计错误属于保留的缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/fs/kernel_read_file.c)) |
+| 并发与资源安全 | 9 | 复用原有自旋锁与 completion 机制，在锁内依次摘链、写入结果并唤醒同一 inode 的等待者；执行加载的线程在完成处理后才退出栈帧，文件引用仍保持到调用结束。结合既有失败清理路径，未发现本次修改引入竞态、死锁、UAF 或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+
+补丁平均分：**8.6 / 10**。计算式：`(9 + 8 + 8 + 9 + 9) ÷ 5 = 8.6`。

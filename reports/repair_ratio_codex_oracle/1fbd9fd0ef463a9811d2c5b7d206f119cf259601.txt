@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和差异，再核对目标版本的初始化、注销及资源释放路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复针对非初始网络命名空间动态分配的 sysctl 表在退出时泄漏。候选补丁恢复了对应的释放操作，与上游实质行为完全等效；声明时初始化指针不影响修复效果。([github.com](https://github.com/torvalds/linux/commit/5ae6acf1d00be462d7b08b4a8748798ef595ae5a)) |
+| 语义正确性 | 10 | 在注销前保存原始表指针，注销完成后仅释放非初始命名空间的动态表，正确保留初始命名空间的静态表；操作顺序与资源所有权契约一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/net/smc/smc_sysctl.c)) |
+| 修复完整性 | 10 | 覆盖正常命名空间销毁、子系统注销及已成功初始化对象的失败回滚；分配失败和注册失败仍由原有初始化错误路径处理，没有遗漏上游修复涉及的必要场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/net/smc/smc_sysctl.c)) |
+| 回归安全性 | 10 | 修改仅补齐注销后的动态表释放，保留原有 sysctl 注册、默认值和读写行为；静态表不会被误释放，初始化失败路径不会因新增退出清理而重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/net/smc/smc_sysctl.c)) |
+| 并发与资源安全 | 10 | 注销机制阻止新增表访问并等待已有使用者退出，随后释放动态表符合生命周期要求；提前保存指针避免注销后访问可能已进入释放流程的表头，未发现新增竞态、UAF 或重复释放。([github.com](https://github.com/torvalds/linux/blob/52deda9551a01879b3562e7b41748e85c591f14c/fs/proc/proc_sysctl.c)) |
+
+补丁平均分：**10.0**。计算式：**(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0**。

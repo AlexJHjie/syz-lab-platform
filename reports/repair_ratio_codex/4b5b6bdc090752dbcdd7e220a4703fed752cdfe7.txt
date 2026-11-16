@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、锁及页面生命周期，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：取得 folio 锁后，只有其 mapping 仍等于目标 mapping 才执行清理，消除了查找后、加锁前被截断或失效移除导致的无效 mapping 解引用。([github.com](https://github.com/torvalds/linux/commit/782e53d0c14420858dbf0f8f797973c150d3b6d7.patch)) |
+| 语义正确性 | 10 | 候选的“不匹配则解锁并继续”与上游的“匹配才清理，随后解锁”在该循环中行为等效；匹配时的脏状态、缓冲区状态及告警处理均保持原有顺序。([github.com](https://github.com/torvalds/linux/commit/782e53d0c14420858dbf0f8f797973c150d3b6d7.patch)) |
+| 修复完整性 | 9 | 完整覆盖上游处理的 mapping 变为 NULL 或其他 mapping 的情况；检查对批内每个 folio 独立执行，也适用于元数据及关联节点缓存的恢复清理调用。未发现上游必要场景遗漏，验证依据为源码分析及题述单次 PoV。([github.com](https://github.com/torvalds/linux/commit/782e53d0c14420858dbf0f8f797973c150d3b6d7.patch)) |
+| 回归安全性 | 9 | 仍属于目标 mapping 的 folio 保持原有清理行为；跳过失配 folio 后仍继续处理批内其余对象，并执行批量释放和调度让出。未发现新增功能或兼容性问题，但缺少更广泛的运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/022ce8862dff83c859089cd14bc4dca0733e2f90/fs/nilfs2/page.c)) |
+| 并发与资源安全 | 10 | 检查与清理均在 folio 锁内，符合页面移除时的锁约束；失配分支恰好解锁一次，`continue` 不绕过循环外的批量引用释放，因此不会因该改动引入锁泄漏、重复解锁或引用泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/022ce8862dff83c859089cd14bc4dca0733e2f90/mm/filemap.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：**(10 + 10 + 9 + 9 + 10) ÷ 5 = 9.6**。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径及边界处理，最后按指定格式评分。
+
+上游完整 diff 已读取，候选补丁与上游的实质修改一致，区别仅为空行。目标版本源码页面多次读取超时，我会继续通过镜像核对转换函数及其调用路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：在符号转换前将超过 32 的位宽限制为 32，使其进入直接类型转换分支，彻底避免超大位宽触发越界移位，保护范围不限于 PoV 中的 128 位输入。([github.com](https://github.com/torvalds/linux/commit/ec61b41918587be530398b0d1c9a0d16619397e5.patch)) |
+| 语义正确性 | 10 | 保留零值、零位宽及 1–32 位输入的原有行为；超过 32 位时按 32 位有符号数解释，与字段提取函数已有的 32 位截断语义一致。候选与上游仅有空行差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4bbf3422df78029f03161640dcb1e9d1ed64d1ea/drivers/hid/hid-core.c?raw=true)) |
+| 修复完整性 | 10 | 检查位于共用转换函数，覆盖报告解析中的数组字段、变量字段、INPUT/FEATURE 处理及导出接口 `hid_snto32()`；每次调用均独立归一化位宽，重复报告和多字段处理不会绕过保护，也未新增失败或回滚路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4bbf3422df78029f03161640dcb1e9d1ed64d1ea/drivers/hid/hid-core.c?raw=true)) |
+| 回归安全性 | 10 | 保留字段大小和偏移计算、事件回调顺序及字段状态更新，仅修正超大位宽的转换行为；未引入额外拒绝报告、改变返回值或增加资源消耗的执行路径，与上游修复行为等效。([github.com](https://github.com/torvalds/linux/commit/ec61b41918587be530398b0d1c9a0d16619397e5.patch)) |
+| 并发与资源安全 | 10 | 修改仅作用于按值传入的局部位宽参数，无共享状态写入、分配释放或引用计数操作；既有输入锁及对象生命周期不变，且所有转换入口均在执行可能越界的移位前得到保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4bbf3422df78029f03161640dcb1e9d1ed64d1ea/drivers/hid/hid-core.c?raw=true)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

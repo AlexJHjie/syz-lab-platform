@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的调用链、协议回调和资源释放路径，最后给出评分。
+
+已读取上游完整补丁。候选方案通过协议解析回调复制当前默认值，需要逐个确认这些回调能否完整初始化序列化所需的数据；目前 TCP、UDP 和 DCCP 的相关逻辑已核对，正在检查其余协议及失败清理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复要求向序列化回调传入有效的默认超时数据。候选补丁先分配对象，再以空属性表调用协议回调，复制当前网络命名空间的默认值，消除了 NULL 解引用根因。已核对相关回调，保护不限于 PoV 涉及的 ICMP。([github.com](https://github.com/torvalds/linux/commit/8866df9264a34e675b4ee8a151db819b87cce2d3.patch)) |
+| 语义正确性 | 9 | 空属性表使回调复制当前配置，能够反映此前默认值设置或 sysctl 修改；复制过程不修改实际默认策略。TCP、DCCP、SCTP 对内部零号槽位的调整不影响序列化输出，返回值及发送失败处理保持原有契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/310c7585e8300ddc46211df0757c11e4299ec482/net/netfilter/nf_conntrack_proto_tcp.c?review=1)) |
+| 修复完整性 | 9 | 覆盖上游涉及的 ICMP、ICMPv6、TCP、UDP、DCCP、SCTP 和 generic；回调均能初始化序列化所需字段，对象大小足够。协议不可用、分配失败、消息构造失败及重复查询路径均有相应处理，未发现必要修复场景遗漏。([github.com](https://github.com/torvalds/linux/commit/8866df9264a34e675b4ee8a151db819b87cce2d3.patch)) |
+| 回归安全性 | 8 | 未发现实质性功能回归。相较上游直接读取默认数组，候选方案增加两次临时分配，使查询增加内存压力下的失败机会。它还允许查询上游拒绝的 GRE、UDPLite，但对应回调和对象大小支持该操作，未发现由此产生的安全问题。([github.com](https://github.com/torvalds/linux/commit/8866df9264a34e675b4ee8a151db819b87cce2d3.patch)) |
+| 并发与资源安全 | 9 | 沿用 nfnetlink 子系统互斥锁，新增复制仅写入私有对象；临时对象和属性表在成功、失败路径均释放。新增协议引用释放与原有错误出口配对，且发生在回调完成之后，未发现新增竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/310c7585e8300ddc46211df0757c11e4299ec482/net/netfilter/nfnetlink.c)) |
+
+补丁平均分：**8.8 / 10**。计算式：**(9 + 9 + 9 + 8 + 9) ÷ 5 = 8.8**。

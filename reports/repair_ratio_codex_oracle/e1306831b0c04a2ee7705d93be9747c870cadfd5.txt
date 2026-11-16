@@ -1,0 +1,10 @@
+我会先读取上游提交的完整说明和 diff，再检查目标版本中的写者控制、失败回滚及相关调用路径，最后给出评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是 `mnt_hold_writers()` 即使返回失败也已设置 `MNT_WRITE_HOLD`，而原回滚循环排除了当前失败挂载。候选补丁在失败处分配对应的解除操作，与上游将当前挂载纳入回滚的效果等效，消除了标志残留导致写者持续等待的问题。([github.com](https://github.com/torvalds/linux/commit/0014edaedfd804dbf35b009808789325ca615716.patch)) |
+| 语义正确性 | 9 | 保留原有 `-EBUSY` 返回值及准备成功后才提交属性的顺序；失败时仅解除临时写者阻塞，不提交只读状态。其他挂载仍由原循环回滚，符合失败操作的状态恢复要求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/fs/namespace.c)) |
+| 修复完整性 | 9 | 覆盖非递归失败、递归首个或后续挂载失败；此前成功阻塞的挂载仍由原回滚循环清理。锁定属性或 idmap 检查失败发生在当前挂载设置阻塞标志之前，因此这些分支无需新增解除操作，与上游相关路径的保护等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/fs/namespace.c)) |
+| 回归安全性 | 9 | 新增操作仅发生于写者阻塞失败分支，成功提交、已只读挂载及其他属性修改路径保持原有行为。失败挂载提前恢复写入不会破坏事务：该事务随后直接回滚，且尚未提交属性变化；未发现相关功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/fs/namespace.c)) |
+| 并发与资源安全 | 9 | 解除操作处于 `mount_lock` 写锁保护内，并沿用既有内存屏障；原回滚循环排除当前挂载，因此不会重复解除。挂载遍历受锁保护，新增操作不改变引用计数或对象生命周期，能够恢复等待写者的进展。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/fs/namespace.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

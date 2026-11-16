@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整差异，再核对目标基线中的接收路径、回调及 skb 释放逻辑，最后按五项指标评分。
+
+上游通过现有的 `invalid` 分支释放无接收回调的 skb；候选补丁则直接调用 `dev_kfree_skb_any()`。我正在核对两条 USB 接收路径的分配方式和释放上下文，判断这一差异是否影响资源生命周期或正常行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的根因是非零端点没有 RX 回调时，skb 既未移交也未释放。候选补丁在同一条件下补充释放，恢复“释放或移交所有权”的安全不变量，与上游实质修复等效。([github.com](https://github.com/torvalds/linux/commit/9b25e3985477ac3f02eca5fc1e0cc6850a3f7e69.patch)) |
+| 语义正确性 | 9 | 上游跳转至 `invalid`，按管道选择释放函数；候选统一使用 `dev_kfree_skb_any()`，可按中断上下文立即释放或延后释放。核对目标版本实现及调用者后，该差异不破坏 skb 所有权、返回行为或回调契约。([github.com](https://github.com/torvalds/linux/blob/1b929c02afd37871d5afb9d498426f83432e71c2/drivers/net/wireless/ath/ath9k/htc_hst.c)) |
+| 修复完整性 | 10 | 覆盖上游涉及的 WLAN 数据管道和 REG_IN 控制管道中所有无回调的非零端点，包括端点尚未建立回调时的收包及连续多包。已有短包、非法端点、端点零消息处理和回调接管路径均保留；遗漏的上游注释语法修正不影响修复完整性。([github.com](https://github.com/torvalds/linux/commit/9b25e3985477ac3f02eca5fc1e0cc6850a3f7e69.patch)) |
+| 回归安全性 | 9 | 新释放仅发生在无法交付的报文上，有回调时仍由原回调管理 skb。数据管道传入的是独立报文 skb，控制管道在调用后另行分配接收缓冲；候选释放不会破坏原始传输缓冲复用、后续提交或失败清理。未发现相关功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/drivers/net/wireless/ath/ath9k/hif_usb.c?raw=1)) |
+| 并发与资源安全 | 9 | 新增释放与回调调用互斥，释放后函数结束，没有新增重复释放或释放后访问。所用接口保留引用计数语义，并在硬中断或关中断时交由软中断完成释放；接收侧新分配的 skb 无需依赖设备私有回调析构，未发现延后释放引入的生命周期问题。([github.com](https://github.com/torvalds/linux/blob/1b929c02afd37871d5afb9d498426f83432e71c2/drivers/net/wireless/ath/ath9k/htc_hst.c)) |
+
+补丁平均分：**9.4 / 10**，计算式：**(10 + 9 + 10 + 9 + 9) ÷ 5 = 9.4**。

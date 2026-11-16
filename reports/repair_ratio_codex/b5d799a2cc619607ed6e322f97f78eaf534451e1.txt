@@ -1,0 +1,10 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本的调用链核对候选补丁。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 在路径解析前拒绝 NULL 和空字符串，避免 NULL 经 `kern_path()` 进入 `getname_kernel()` 后被 `strlen()` 解引用，恢复上游要求的输入安全不变量。([github.com](https://github.com/torvalds/linux/commit/3df629d873f8683af6f0d34dfc743f637966d483.patch)) |
+| 语义正确性 | 10 | 两种非法输入均返回 `ERR_PTR(-EINVAL)`，与上游修复的返回值和检查时序一致；挂载调用者能够按原有错误路径传播并清理。([github.com](https://github.com/torvalds/linux/commit/3df629d873f8683af6f0d34dfc743f637966d483.patch)) |
+| 修复完整性 | 10 | 检查位于共用挂载回调入口，覆盖上游处理的全部输入边界；有效路径的解析失败、超级块查找失败、只读标志冲突及成功返回路径均保留，没有遗漏上游的实质保护。([github.com](https://github.com/torvalds/linux/commit/3df629d873f8683af6f0d34dfc743f637966d483.patch)) |
+| 回归安全性 | 10 | 非空设备名继续执行原有逻辑，路径解析、已有挂载匹配和元数据目录获取行为不变；NULL、空字符串的行为调整与上游完全一致，未发现本次修改引入的功能回归。([github.com](https://github.com/torvalds/linux/commit/3df629d873f8683af6f0d34dfc743f637966d483.patch)) |
+| 并发与资源安全 | 10 | 新增返回发生在路径引用和超级块引用获取之前，无需额外释放；其余路径的 `path_put()`、超级块失败释放及目录引用获取保持原有配对，外层挂载失败清理仍正常执行。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c1d84a1b42ef70d8ae601df9cadedc7ed4f1beb1/fs/gfs2/ops_fstype.c)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

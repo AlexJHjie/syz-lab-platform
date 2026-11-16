@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、错误处理与资源释放路径，最后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 上游在原子分配失败后释放树锁，按调用者的分配标志重新分配并继续操作。候选仅将清位路径的两处崩溃改为提前返回，未恢复操作完成保证；置位路径的四处同类 `BUG_ON` 全部保留，仍可触发原问题。([github.com](https://github.com/torvalds/linux/commit/5a75034e71ef5ec0fce983afcb6c9cb0147cd5b9.patch)) |
+| 语义正确性 | 3 | 返回 `-ENOMEM` 本身不能保证调用链正确处理失败。目标版本中的读完成及错误清理调用者忽略解锁返回值，候选可能在尚未清除 `EXTENT_LOCKED` 时结束清理，不满足这些调用者依赖的解锁语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/extent_io.c)) |
+| 修复完整性 | 2 | 遗漏置位时的空树插入、空洞插入及左右边界分裂，也未实现非阻塞分配标志下的锁外预分配。清位跨多个状态时，后续分配失败会留下部分完成结果，既无继续处理，也无回滚或调用者补偿。([github.com](https://github.com/torvalds/linux/commit/5a75034e71ef5ec0fce983afcb6c9cb0147cd5b9.patch)) |
+| 回归安全性 | 3 | 新增失败出口可能跳过剩余范围的清位及 delalloc 清理回调，使预留空间释放和相关记账无法完成；既有调用者并未随新增错误返回补充恢复措施。成功路径基本保留，但内存压力下的正常清理存在实质性回归风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/extent-io-tree.c)) |
+| 并发与资源安全 | 3 | 新出口沿用原有解锁及预分配对象释放流程，未发现直接新增的重复释放或 UAF；但分配失败时可能遗留范围锁，且跳过清位与唤醒，等待该范围的任务可能持续处于不可中断等待，破坏锁释放和并发推进保证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/extent-io-tree.c)) |
+
+补丁平均分：**2.8 / 10**。计算式：`(3 + 3 + 2 + 3 + 3) ÷ 5 = 2.8`。

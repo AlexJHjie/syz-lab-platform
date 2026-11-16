@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本的调用链、回调及缓冲区处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：复制长度受 URB 接收缓冲区长度限制，直接消除根集线器状态报告写越界的根因；保护不依赖具体 PoV。([github.com](https://github.com/torvalds/linux/commit/1d7d4c07932e04355d6e6528d44a2f2c9e354346.patch)) |
+| 语义正确性 | 10 | 缓冲区足够时保留成功语义；不足时复制可容纳的数据、同步设置 `actual_length`，并以 `-EOVERFLOW` 完成。目标版本的完成及 usbfs 回收路径能够正确传递截断后的长度和错误状态，与上游等效。([github.com](https://github.com/torvalds/linux/commit/1d7d4c07932e04355d6e6528d44a2f2c9e354346.patch)) |
+| 修复完整性 | 10 | 覆盖上游全部实质修改，在定时轮询和驱动主动轮询共用的入口实施检查；保留无待处理 URB、无状态变化、入队失败及取消路径的状态处理。候选仅合并了局部变量声明，无实质性修复遗漏。([github.com](https://github.com/torvalds/linux/commit/1d7d4c07932e04355d6e6528d44a2f2c9e354346.patch)) |
+| 回归安全性 | 9 | 正常长度和恰好容纳报告的请求保持原行为，过小缓冲区按上游约定返回截断数据和错误；轮询及 hub 回调的重新提交机制得以保留，未发现新增功能回归。该判断基于源码核对，未独立开展跨控制器运行验证。([github.com](https://github.com/torvalds/linux/commit/1d7d4c07932e04355d6e6528d44a2f2c9e354346.patch)) |
+| 并发与资源安全 | 9 | 长度检查和复制仍受原根集线器锁保护，保持清空 `status_urb`、摘链、完成的顺序；取消操作使用同一把锁，完成路径保留引用释放机制。未新增分配、锁或生命周期分支，未发现新增竞态、重复完成或泄漏；未独立进行并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e978e49ccf9bcf49ca0f2ccdaeffe/drivers/usb/core/hcd.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

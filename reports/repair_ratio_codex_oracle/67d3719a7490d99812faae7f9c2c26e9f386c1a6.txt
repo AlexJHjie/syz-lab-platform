@@ -1,0 +1,11 @@
+我会读取上游提交的说明、完整 diff 和目标版本的相关源码，核对候选补丁的边界处理及调用路径后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的根因是输入尚未耗尽时，输出缓冲区已满却继续转换并写入。候选在每轮转换前检查剩余容量，恢复相同的写入边界约束，直接消除该越界写根因。([github.com](https://github.com/torvalds/linux/commit/c53ed55cb275344086e32a7080a6b19cb183650b.patch)) |
+| 语义正确性 | 10 | 在转换回调遵守容量约束时，`dstlen` 从 31 递减且不会变负，因此循环首部的 `if (!dstlen) break` 与上游的 `dstlen > 0` 条件等效。退出后仍执行长度记录和尾部补零，字符替换、编码失败及容量不足处理均保持上游语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4312098baf37ee17a8350725e6e0d0e8590252d4/fs/hfs/trans.c)) |
+| 修复完整性 | 10 | 检查位于公共转换函数内，同时覆盖目录键和线程记录构造，保护查找、创建、删除及重命名中的重复转换；有无磁盘字符集、非法字符替换、恰好填满及多字节输出空间不足等路径均得到等效处理，原有失败回滚继续适用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4312098baf37ee17a8350725e6e0d0e8590252d4/fs/hfs/catalog.c)) |
+| 回归安全性 | 10 | 容量耗尽前的转换行为不变，耗尽时与上游一样停止，保留相同的文件名截断及后续键长计算。无输入字符集的分支原本已有长度限制；候选未引入新的错误返回、额外分配或功能路径。([github.com](https://github.com/torvalds/linux/commit/c53ed55cb275344086e32a7080a6b19cb183650b.patch)) |
+| 并发与资源安全 | 10 | 新检查仅读取本次调用的局部容量变量；`break` 仍经过统一输出收尾，不绕过调用者的清理。结合目录树调用路径检查，锁、节点引用和缓冲区释放流程保持原有配对，且避免写坏相邻内存。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4312098baf37ee17a8350725e6e0d0e8590252d4/fs/hfs/trans.c)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

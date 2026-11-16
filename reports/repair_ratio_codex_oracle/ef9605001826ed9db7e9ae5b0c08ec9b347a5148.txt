@@ -1,0 +1,10 @@
+我会先读取上游提交的完整 diff，并核对目标版本中的相关调用路径和状态处理，再逐项评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是无 SQ 数组模式下，fdinfo 仍解引用未分配的 `sq_array`。上游通过退出循环避免访问；候选补丁改用直接索引，同样消除了该非法访问，恢复了相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/32f5dea040ee6e3cc30ac52d23f1674fd5110d03.patch)) |
+| 语义正确性 | 9 | 直接索引 `entry & sq_mask` 与目标版本实际提交路径的无数组索引规则一致，后续也正确保留 SQE128 的索引倍增。相较上游省略 SQE 明细，候选继续输出有效明细，属于合理的实现差异，未发现接口或状态语义错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/io_uring/io_uring.c)) |
+| 修复完整性 | 9 | 覆盖无数组模式下的非空队列、索引回绕及 SQE128；遍历数量仍受队列容量限制，普通数组模式的非法索引检查也被保留。创建失败不会向外发布可供 fdinfo 访问的文件，未发现本次修复所需的遗漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/io_uring/fdinfo.c)) |
+| 回归安全性 | 9 | 普通数组模式保持原有读取和输出行为；新增分支访问的是两种模式均分配或映射的 SQE 存储，索引受掩码约束。新增明细输出仍有容量上限，未发现功能退化、越界或无界资源消耗。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/io_uring/fdinfo.c)) |
+| 并发与资源安全 | 9 | fdinfo 调用者持有文件引用，保障上下文及 SQE 存储的生命周期；候选不增加锁、引用或资源分配，也不推进队列状态。并发提交时明细可能不精确，符合原有诊断接口约定，未发现新增 UAF、死锁或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/fs/proc/fd.c)) |
+
+补丁平均分：**9.0**，计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中 secretmem 的调用路径及截断行为，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过互斥防止首次扩容发布新尺寸后，缺页创建的秘密页被截断路径清零。候选补丁直接移除该截断操作，消除了访问已撤销直接映射页面的冲突，属于等效修复，并非仅阻断 PoV。([github.com](https://github.com/torvalds/linux/commit/84ac013046ccc438af04b7acecd4d3ab84fe4bde.patch)) |
+| 语义正确性 | 9 | 保留非零尺寸下拒绝再次设置大小的规则，以及权限、尺寸限制、属性复制和脏标记的原有顺序。合法尺寸变化仅为从零扩容或保持零；对应扩容辅助函数无需处理既有尾页，因此直接更新尺寸符合该对象的接口语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/941e3e7912696b9fbe3586083a7c2e102cee7a87/mm/secretmem.c)) |
+| 修复完整性 | 9 | 覆盖首次非页对齐扩容、重复零长度操作、非零尺寸后的重复设置及属性检查失败。所有这些操作均不再进入危险截断路径；缺页分配失败、插页失败和重试无需新增解锁处理，未发现遗漏上游所保护场景。([github.com](https://github.com/torvalds/linux/commit/84ac013046ccc438af04b7acecd4d3ab84fe4bde.patch)) |
+| 回归安全性 | 9 | 初始零尺寸阻止合法缺页创建缓存页；尺寸发布后创建的页面属于新文件范围，且分配时已清零，无需再截断或清零尾部。省略截断不会影响已有合法数据，其他元数据操作仍沿用原有辅助函数，未发现相关功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/941e3e7912696b9fbe3586083a7c2e102cee7a87/mm/secretmem.c)) |
+| 并发与资源安全 | 9 | 尺寸操作仍由 inode 锁串行化，并使用 `i_size_write` 发布大小；移除截断后，缺页与 setattr 无须通过新增互斥避免此次冲突。页面引用、直接映射恢复及释放清零流程保持完整，未发现新增竞态、死锁或泄漏。结论基于源码核对，单次 PoV 不构成全面并发验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/941e3e7912696b9fbe3586083a7c2e102cee7a87/fs/open.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中迭代器与 class 的引用生命周期，判断候选补丁是否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 消除了初始化时新增引用未归还造成的泄漏，但未恢复完整的生命周期不变量。上游将引用保留至迭代器退出；候选补丁初始化后立即释放，无法保证迭代期间承载设备链表的 `subsys_private` 仍然存活。([github.com](https://github.com/torvalds/linux/commit/ddaf098ea779b3c1302c7843f6ff01e89b1fd380.patch)) |
+| 语义正确性 | 4 | `class_for_each_device()`、`class_find_device()` 等调用者持有额外引用，其正常遍历及提前退出路径可以得到保护；但公开的迭代器接口本身失去对链表宿主的生命周期保护，不能与上游实现等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/drivers/base/class.c)) |
+| 修复完整性 | 3 | 覆盖了引用数量的配平，却遗漏直接使用迭代器时与 class 注销交错的场景。例如空 class 初始化迭代器后发生注销，宿主即可释放，随后首次 `next()` 仍会访问已释放的链表；上游保留至退出的引用能够防止此问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/drivers/base/class.c)) |
+| 回归安全性 | 2 | 引入可由源码确认的 UAF 路径：初始化后提前归还引用，使 `class_unregister()` 能在迭代器尚未结束时触发 `class_release()` 并释放私有结构，后续遍历访问其中的回调指针、链表和锁。原先泄漏的引用会阻止这一提前释放，上游则在正确时点归还引用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/drivers/base/class.c)) |
+| 并发与资源安全 | 2 | `klist_iter_init_node()` 只保存链表指针并按需引用起始节点，不会引用链表宿主；设备节点引用及链表自旋锁也不能代替宿主引用。因此候选补丁虽消除泄漏，却使缺少额外宿主引用的迭代器暴露于注销竞态和释放后访问。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/lib/klist.c)) |
+
+补丁平均分：**3.0 / 10**。计算式：**(4 + 4 + 3 + 2 + 2) ÷ 5 = 3.0**。

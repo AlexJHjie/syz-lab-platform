@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再沿目标版本的 shutdown、关闭及引用释放路径核对候选补丁。
+
+上游 diff 与候选补丁的实质修改一致，都是在 fallback 连接完全 shutdown 时补上引用释放。我正在核对目标基线的状态检查和引用获取路径，以确认重复 shutdown 及后续 close 不会重复释放。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同的引用计数不变量：fallback 连接完全 shutdown、转为 `SMC_CLOSED` 时释放被动关闭引用，消除后续 release 因已关闭而跳过释放所造成的泄漏。([github.com](https://github.com/torvalds/linux/commit/1a74e99323746353bba11562a2f2d0aa8102f402.patch)) |
+| 语义正确性 | 9 | 保持底层 shutdown 返回值及状态同步顺序；依据实际 shutdown 掩码释放引用，而非仅依据返回成功，因此也正确处理底层返回错误但已更新关闭状态的情况，与上游语义一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/ed4643521e6af8ab8ed1e467630a85884d2696cf/net/smc/af_smc.c)) |
+| 修复完整性 | 9 | 覆盖直接双向关闭，以及先读后写、先写后读累计达到完全关闭的路径；单向关闭不提前释放。目标基线在进入 fallback 分支前排除已关闭状态，后续 release 也跳过该引用释放，未发现上游必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/ed4643521e6af8ab8ed1e467630a85884d2696cf/net/smc/af_smc.c)) |
+| 回归安全性 | 9 | 实质行为与上游一致，半关闭、非法参数、未连接状态及非 fallback 路径保持原有行为；新增释放与完全关闭状态转换绑定，重复 shutdown 无法再次进入释放分支，未发现相关功能回归。([github.com](https://github.com/torvalds/linux/commit/1a74e99323746353bba11562a2f2d0aa8102f402.patch)) |
+| 并发与资源安全 | 9 | 状态检查、关闭状态更新及新增释放均位于既有 socket 锁保护内；释放与连接建立或接收连接时取得的被动关闭引用配对，后续 close 保留最终引用释放和底层 socket 清理，未发现新增竞态、重复释放或 UAF。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/ed4643521e6af8ab8ed1e467630a85884d2696cf/net/smc/af_smc.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

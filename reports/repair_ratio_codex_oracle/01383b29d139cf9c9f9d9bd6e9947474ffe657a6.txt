@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，再对照目标版本的 GUP、缺页处理和 VMA 查找路径核查候选补丁，最后按指定格式评分。
+
+上游修复针对的是栈下方访问引发的误报警：它保留邻近栈访问的诊断，并改用限频日志和调用栈。候选补丁则删除了全部相关诊断；接下来核查 VMA 查找、错误返回和重试路径是否仍与上游等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对的是“访问栈下方空洞便触发 WARN”的过宽诊断。候选补丁在两个入口改用精确地址查找，消除了误报警，同时继续拒绝未映射地址，保持 GUP 内部不扩栈的安全约束；该提交并非修复新的越界访问漏洞。([github.com](https://github.com/torvalds/linux/commit/6cd06ab12d1afdab3847e7981f301bd0404aaa5c.patch)) |
+| 语义正确性 | 8 | `vma_lookup()` 与上游辅助函数返回的 VMA 或 NULL 等效；合法映射、空洞、跨 VMA、gate area、部分成功返回及缺页重试的处理均保留。但候选补丁取消了上游刻意保留的邻栈访问日志与调用栈，可观察的诊断行为不完全等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8566aa4f1766bb0267b7a0ed89c1d2c4a82ee1a/include/linux/mm.h?plain=1)) |
+| 修复完整性 | 6 | 覆盖了上游修改的两个调用位置，向上增长栈配置的查找行为也等效；明确遗漏了向下增长栈起点下方 64 KiB 内访问的限频诊断，以及一小时后再次报告的能力。由此无法发现可能依赖旧扩栈行为的调用者，未完整实现上游修复目的。([github.com](https://github.com/torvalds/linux/commit/6cd06ab12d1afdab3847e7981f301bd0404aaa5c.patch)) |
+| 回归安全性 | 8 | 查找结果等效，权限检查、缺页处理和远程访问调用者自行扩栈的流程保持有效，未发现正常内存访问功能回归。已确认的退化是相关失败变为静默，丢失上游保留的兼容性问题排查信息。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8566aa4f1766bb0267b7a0ed89c1d2c4a82ee1a/mm/gup.c?plain=1)) |
+| 并发与资源安全 | 9 | 精确查找仍在既有 mmap 锁保护下执行；释放锁后的重试会重新查找 VMA，页面引用、部分成功处理和清理路径不变。补丁未新增共享状态或资源分配，源码核查未发现新增竞态、UAF、重复释放或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8566aa4f1766bb0267b7a0ed89c1d2c4a82ee1a/mm/gup.c?plain=1)) |
+
+补丁平均分：**8.0 / 10**。计算式：**（9 + 8 + 6 + 8 + 9）÷ 5 = 8.0**。

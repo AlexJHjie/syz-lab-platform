@@ -1,0 +1,15 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径、发送处理和设备更新逻辑，最后按五项指标评分。
+
+已读到上游完整补丁。候选补丁的关键差异是：它也从 L3 master 设备读取头部预留量，而上游在这种情况下保留 `LL_MAX_HEADER`。我正在核对 VRF 和实际发送路径，判断这一差异是否影响安全性。
+
+目标版本的发送代码表明，GUE（含远端校验和选项）的长度已计入 `tunnel->hlen`；候选补丁即使绑定 VRF，也会预留这部分空间。实际出口的链路层空间另有发送时检查和扩容，因此目前不能把与上游的 VRF 分支差异认定为修复遗漏。初始化、重新绑定及失败清理路径的核对也已完成。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游一样，在绑定时设置包含隧道封装、外层 IPv4 头及下层预留量的 `needed_headroom`；无可用下层设备时保留 `LL_MAX_HEADER`，消除了本次修复针对的封装空间预留缺失，而非仅阻断 PoV。([github.com](https://github.com/torvalds/linux/commit/c88f8d5cd95fd039cff95d682b8e71100c001df0.patch)) |
+| 语义正确性 | 9 | 保留普通设备的 MTU 扣减、IPv6 最小 MTU 限制及 L3 master 的 MTU 排除规则。与上游的实质差异是从 L3 master 读取头部预留量；目标版本中封装长度已包含 GUE 校验和选项，实际出口另有空间检查，未发现该差异破坏发送契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/89b7fd5d7f3ceda236cc1d0026986a5f57ecaf4a/net/ipv6/sit.c)) |
+| 修复完整性 | 9 | 覆盖上游涉及的初始化、link／fwmark 变化后的重新绑定、路由失败后的显式设备查找及无设备回退。每次绑定重新计算并赋值，不因重复操作累加；L3 master 分支虽采用不同估算，结合发送路径仍有等效的空间保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/89b7fd5d7f3ceda236cc1d0026986a5f57ecaf4a/net/ipv6/sit.c)) |
+| 回归安全性 | 8 | 未发现正常功能、返回值或错误清理方面的新增缺陷。VRF 情况下的初始预留可能小于上游的保守值，实际出口可通过现有扩容机制补足；这属于可能增加分配开销及分配失败机会的风险，尚无证据表明形成实质功能回归。([github.com](https://github.com/torvalds/linux/commit/c88f8d5cd95fd039cff95d682b8e71100c001df0.patch)) |
+| 并发与资源安全 | 9 | 沿用原绑定路径的设备访问及同步方式，没有新增设备指针持有、引用计数或内存分配；初始化失败、路由引用释放及 skb 扩容失败的资源处理保持原有逻辑。未发现新增竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/89b7fd5d7f3ceda236cc1d0026986a5f57ecaf4a/net/ipv6/sit.c)) |
+
+补丁平均分：**8.8 / 10**。计算式：`(9 + 9 + 9 + 8 + 9) ÷ 5 = 8.8`。

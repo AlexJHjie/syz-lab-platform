@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用路径、状态变化与清理逻辑，最后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复要求已有缓冲区时禁止追加不同内存模型的缓冲区。候选检查与上游条件等价，均在驱动回调和分配之前返回 `-EINVAL`，恢复队列与缓冲区内存模型一致的不变量。([github.com](https://github.com/torvalds/linux/commit/62dcb4f41836bd3c44b5b651bb6df07ea4cb1551.patch)) |
+| 语义正确性 | 10 | 在既有串行化契约下，独立前置检查与上游 `else if` 行为等价：空队列仍初始化内存模型，已有队列允许同模型追加，满队列仍优先返回 `-ENOBUFS`；拒绝请求时不修改队列状态。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/drivers/media/common/videobuf2/videobuf2-core.c)) |
+| 修复完整性 | 10 | 检查位于公共核心入口，覆盖不同内存模型之间的追加及重复创建；零数量的用户态查询保持原行为。部分分配失败和回滚继续使用一致的内存模型，全部释放后仍可重新选择模型，未发现上游已保护而候选遗漏的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/drivers/media/common/videobuf2/videobuf2-core.c)) |
+| 回归安全性 | 9 | 合法创建、同模型追加、零数量查询及释放后重建均保留原有路径；新增拒绝条件与上游一致，未发现功能或兼容性回归。此判断基于源码审查，单次 PoV 重放未提供更广泛的运行验证。([github.com](https://github.com/torvalds/linux/commit/62dcb4f41836bd3c44b5b651bb6df07ea4cb1551.patch)) |
+| 并发与资源安全 | 9 | 沿用现有队列锁和调用者串行化契约，检查与上游处于相同的受保护阶段；错误返回前未取得资源，且阻止新增缓冲区按一种模型分配、随后按队列另一模型准备或释放的问题。源码未显示新增竞态或泄漏，但缺少并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/include/media/videobuf2-core.h)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

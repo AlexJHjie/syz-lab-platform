@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的挂载调用链及错误处理，确认候选补丁是否提供等效保护。
+
+已读到上游完整补丁：它同时检查 NULL 指针和空字符串，候选补丁只检查 NULL。接下来核对空字符串在目标版本中的返回值和清理路径，以判断这一差异是否影响安全性及接口行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 在进入路径解析前拒绝 NULL，确实消除了 NULL 传入 `getname_kernel()` 后被 `strlen()` 解引用的崩溃根因；但未完整恢复上游同时拒绝 NULL 和空字符串的输入约束。([github.com](https://github.com/torvalds/linux/commit/3df629d873f8683af6f0d34dfc743f637966d483.patch)) |
+| 语义正确性 | 5 | 遗漏空字符串检查具有实际行为差异：目标版本的内核路径解析会将空字符串解析为当前工作目录；当前目录位于已挂载的 GFS2 上且只读标志匹配时，候选补丁仍可成功挂载元数据目录，而上游应返回 `-EINVAL`。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c1d84a1b42ef70d8ae601df9cadedc7ed4f1beb1/fs/namei.c)) |
+| 修复完整性 | 5 | 覆盖了 NULL 输入，却遗漏上游明确保护的空字符串边界；调用者和路径解析层没有提供等效拒绝，因此非法输入仍可进入超级块查找及挂载流程，不能视为仅少写一个冗余条件。([github.com](https://github.com/torvalds/linux/commit/3df629d873f8683af6f0d34dfc743f637966d483.patch)) |
+| 回归安全性 | 9 | 新增分支只提前拒绝原本会触发崩溃的 NULL 输入，合法非空路径的挂载、只读标志检查和错误处理保持原有行为。未发现新增功能回归；空字符串问题属于未完成的上游修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c1d84a1b42ef70d8ae601df9cadedc7ed4f1beb1/fs/namei.c)) |
+| 并发与资源安全 | 9 | NULL 分支在获取路径引用、超级块引用和相关锁之前返回，无需额外回滚；其余路径保留原有路径引用释放及只读标志不匹配时的超级块释放，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c1d84a1b42ef70d8ae601df9cadedc7ed4f1beb1/fs/gfs2/ops_fstype.c)) |
+
+补丁平均分：**7.2 / 10**。计算式：`(8 + 5 + 5 + 9 + 9) ÷ 5 = 7.2`。

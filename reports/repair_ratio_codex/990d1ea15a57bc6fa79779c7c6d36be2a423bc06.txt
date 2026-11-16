@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、回调和清理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游等效地将所属网络命名空间传入目标检查回调，消除 `par->net` 为 NULL 的根因；保护适用于可被 ARP 规则引用的通用目标，并非仅针对 RATEEST 或阻断 PoV。([github.com](https://github.com/torvalds/linux/commit/1b789577f655060d98d20ed0c6f9fbd469d6ba63.patch)) |
+| 语义正确性 | 9 | 原生替换、兼容替换及初始表注册均传递正确的 `net`，保留原有检查顺序、错误返回和表发布行为；额外初始化析构参数，使检查与销毁回调使用同一命名空间，符合接口契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/46cf053efec6a3a5f343fead837777efe8252a46/include/linux/netfilter/x_tables.h)) |
+| 修复完整性 | 9 | 覆盖上游全部实质修复路径，并补充检查部分成功后的回滚、替换失败清理、旧表释放、钩子注册失败及表注销时的命名空间传递，避免检查成功后析构仍使用未初始化指针。([github.com](https://github.com/torvalds/linux/commit/1b789577f655060d98d20ed0c6f9fbd469d6ba63.patch)) |
+| 回归安全性 | 9 | 修改集中于内部参数传递，未发现改变合法规则行为或错误处理语义的实质问题；新增析构初始化使 RATEEST 等目标能够正确释放资源，未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/46cf053efec6a3a5f343fead837777efe8252a46/net/netfilter/x_tables.c)) |
+| 并发与资源安全 | 9 | 保留原有表替换同步、模块引用和计数器释放顺序；RATEEST 的重复引用、失败撤销及最终销毁均使用对应命名空间的锁和引用计数，继续沿用既有 RCU 延迟释放机制，未发现新增竞态或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/46cf053efec6a3a5f343fead837777efe8252a46/net/netfilter/x_tables.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

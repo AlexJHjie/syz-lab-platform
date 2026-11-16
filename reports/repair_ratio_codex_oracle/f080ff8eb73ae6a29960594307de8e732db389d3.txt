@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的 remount、选项回滚及 extent cache 调用路径，最后按指定格式评分。
+
+候选补丁消除了 extent cache 在 remount 默认值重置和选项解析期间暴露临时状态的窗口。但上游还保留了 checkpoint、discard 和 discard_unit 的原值；候选补丁未覆盖这些修改。我会继续核对这些差异是否会触发状态切换或导致合法 remount 失败。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 5 | remount 时保留 READ_EXTENT_CACHE，并用局部变量解析两类 extent cache 选项，消除了原漏洞的临时启用窗口，包括重复选项和解析失败场景。但未实现上游对其他选项的状态保护，仍保留同类“选项与已分配资源不一致”的危险窗口。([github.com](https://github.com/torvalds/linux/commit/458c15dfbce62c35fefd9ca637b20a051309c9f1.patch)) |
+| 语义正确性 | 2 | 新增判断将 bool 与未经布尔化的 `test_opt()` 位掩码直接比较。READ_EXTENT_CACHE 开启时实际比较为 `1 != 0x2000`，AGE_EXTENT_CACHE 开启时亦如此。因此，即使选项完全不变或未提供选项，也会错误返回 `-EINVAL`。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d635f6cc934bcd467c5d67148ece74632fd96abf/fs/f2fs/f2fs.h?raw=1)) |
+| 修复完整性 | 3 | 遗漏上游对 DISABLE_CHECKPOINT、DISCARD、discard_unit 的保留。两类缓存均关闭、能够通过新增检查时，省略相关选项仍可能意外启用 checkpoint 或 discard；非默认 discard_unit 还可能使合法 remount 失败。失败后恢复旧选项不能消除恢复前的并发窗口。([github.com](https://github.com/torvalds/linux/commit/458c15dfbce62c35fefd9ca637b20a051309c9f1.patch)) |
+| 回归安全性 | 2 | 默认开启读 extent cache 的文件系统，其合法 remount 均会被新增比较错误拒绝，包括保持原配置及正常读写状态转换；启用 age extent cache 的配置也受影响。这是确定且影响常用功能的新增回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d635f6cc934bcd467c5d67148ece74632fd96abf/fs/f2fs/super.c)) |
+| 并发与资源安全 | 2 | 普通非分区设备以 segment/section discard 单位挂载时，不分配逐块 discard_map；候选仍在 remount 中暂时重置为 block。并发块分配或失效路径会据此访问空 discard_map，存在明确的空指针解引用路径，后续报错及回滚无法提供保护。上游通过保留 discard_unit 消除此窗口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d635f6cc934bcd467c5d67148ece74632fd96abf/fs/f2fs/super.c)) |
+
+补丁平均分：**2.8 / 10**。计算式：`(5 + 2 + 3 + 2 + 2) ÷ 5 = 2.8`。

@@ -1,0 +1,10 @@
+已读到上游提交的完整说明和 diff；它同时修改了消息入口和公共 IOTLB 插入函数。我会继续核对目标版本的调用者及回调路径，判断候选补丁是否提供等效保护。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 能阻断普通消息处理路径中的零长度 UPDATE，并检查区间回绕；但未修复公共 IOTLB 插入函数的长度溢出。目标版本中，mlx5 的默认映射路径直接插入全地址空间区间，仍会产生 `size=0` 的条目；上游通过拆分区间保护了此类调用。([github.com](https://github.com/torvalds/linux/commit/e2ae38cf3d91837a493cb2093c87700ff3cbe667.patch)) |
+| 语义正确性 | 5 | 普通路径的边界检查有效，但拒绝零长度消息的位置过深：返回的 `-EINVAL` 会被写入口转换为 `-EFAULT`，与上游直接返回 `-EINVAL` 不同。自定义消息回调也绕过了该检查，未实现上游统一的入口语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e6251ab4551f51fa4cee03523e08051898c3ce82/drivers/vhost/vhost.c)) |
+| 修复完整性 | 3 | 遗漏公共插入函数的全地址空间处理，以及自定义回调的统一零长度检查。vDPA 的 UPDATE 已有独立校验，不能将其误判为完全失防；但零长度 INVALIDATE 仍可进入解除映射路径，零长度批处理消息也仍可改变批次状态，上游入口检查会阻止这些操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e6251ab4551f51fa4cee03523e08051898c3ce82/drivers/vhost/vdpa.c?x=1)) |
+| 回归安全性 | 8 | 新检查在状态修改之前执行，正常非零且不回绕的消息继续沿原路径处理；未发现新增锁、分配或清理操作造成的实质性回归。主要可观察行为问题是上述错误码差异，已有安全缺口按其他指标扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e6251ab4551f51fa4cee03523e08051898c3ce82/drivers/vhost/vhost.c)) |
+| 并发与资源安全 | 6 | 对栈上消息执行提前检查，无需新增同步；拒绝路径不持锁、不分配资源，正常路径保留原有互斥保护。但公共插入函数仍能建立长度为零的异常条目，未恢复下游遍历所依赖的长度及前进性不变量，因此资源安全保护不完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e6251ab4551f51fa4cee03523e08051898c3ce82/drivers/vhost/vhost.c)) |
+
+补丁平均分：**5.2 / 10**。计算式：`(4 + 5 + 3 + 8 + 6) ÷ 5 = 5.2`。

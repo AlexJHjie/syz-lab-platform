@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的调用链及清理路径，再评估候选补丁的覆盖情况。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游在解引用前检查 `sb`；候选改为先判断镜像更新标志。目标版本中，`sbi` 由零初始化分配，`sb` 在进入 `ntfs_fill_super()` 时赋值，镜像更新标志在后续 MFT 写入后设置。因此初始化前退出的清理路径会直接返回，消除了该路径的空指针解引用，并非仅针对 PoV 参数绕过。([github.com](https://github.com/torvalds/linux/commit/321460ca3b55f48b3ba6008248264ab2bd6407d9.patch)) |
+| 语义正确性 | 9 | `sb == NULL` 且无需更新镜像时，候选返回 `0`，上游返回 `-EINVAL`，存在内部返回值差异；但该状态对应的清理调用忽略返回值，不改变可观察结果。有效超级块上的镜像更新、错误返回和标志清除行为保持一致。([github.com](https://github.com/torvalds/linux/commit/321460ca3b55f48b3ba6008248264ab2bd6407d9.patch)) |
+| 修复完整性 | 9 | 保护覆盖尚未执行 `fill_super` 时的上下文释放，包括参数解析失败和提前放弃挂载；进入 `fill_super` 后的失败清理、正常卸载及同步路径已有有效 `sb`。未发现目标调用链能形成“镜像标志已设置而 `sb` 尚为空”的可达状态，不能仅因缺少显式判空认定遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b253435746d9a4a701b5f09211b9c14d3370d0da/fs/ntfs3/super.c)) |
+| 回归安全性 | 9 | 候选仅将块大小读取移到无更新需求的提前返回之后；需要更新时仍执行原有复制和写回流程，不跳过必要的镜像更新。未发现相关正常功能或兼容性回归。([github.com](https://github.com/torvalds/linux/blob/b253435746d9a4a701b5f09211b9c14d3370d0da/fs/ntfs3/fsntfs.c)) |
+| 并发与资源安全 | 9 | 未改变锁、缓冲区引用、I/O 等待、失败释放及更新标志的处理。提前退出时尚未取得镜像缓冲区，且能够继续完成后续上下文资源释放；未发现新增竞态、重复释放或泄漏。([github.com](https://github.com/torvalds/linux/blob/b253435746d9a4a701b5f09211b9c14d3370d0da/fs/ntfs3/fsntfs.c)) |
+
+补丁平均分：**9.0**，计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

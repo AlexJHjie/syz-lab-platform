@@ -1,0 +1,10 @@
+我会读取上游提交的完整说明与 diff，并核对目标版本的调用路径、分配失败处理和资源生命周期，再逐项评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 正确检查了插件分配的两次乘法，并阻止字节数超过 `INT_MAX`，但未恢复上游对过大转换缓冲区的限制。上游在除以 8 前限制乘积为 1 Mi，实际插件缓冲上限为 128 KiB；候选仍允许远大于此的分配，属于部分修复。([github.com](https://github.com/torvalds/linux/commit/efb6402c3c4a7c26d97c92d70186424097b6e366.patch)) |
+| 语义正确性 | 6 | 新增检查在释放旧缓冲及更新状态前返回 `-ENOMEM`，正常大小的分配行为保持正确。但参数配置中的周期字节数、总缓冲字节数仍直接相乘，并仅拒绝负值，遗漏上游的溢出处理及零值拒绝，不能保证最终记录的尺寸有效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_oss.c)) |
+| 修复完整性 | 3 | 完全遗漏 `pcm_oss.c` 的实质修复：初始周期字节数的 1 MiB 上限，以及转换后周期大小和总缓冲大小的安全乘法。无插件、直接访问及未启用插件的配置路径不会执行候选检查；即使经过插件分配，后续尺寸计算也未受保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_oss.c)) |
+| 回归安全性 | 8 | 对原有可正常分配且未溢出的尺寸，计算结果、分配顺序和声道布局保持不变；新增拒绝分支也不会修改已有缓冲状态。源码审查未发现本次修改新引入的功能回归，但现有证据不足以给予满分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_plugin.c)) |
+| 并发与资源安全 | 6 | 沿用参数互斥锁和原有插件释放机制，新增检查未引入明显竞态、重复释放或泄漏。但仍允许接近 2 GiB 的单个插件缓冲分配；后续插件失败时，先前已分配的缓冲可保留至重配或关闭，未实现上游限制临时缓冲资源占用的保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_oss.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(4 + 6 + 3 + 8 + 6) ÷ 5 = 5.4`。

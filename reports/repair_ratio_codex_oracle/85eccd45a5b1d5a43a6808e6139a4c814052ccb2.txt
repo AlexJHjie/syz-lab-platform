@@ -1,0 +1,10 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的地址长度检查、调用路径及结构布局，确认候选补丁是否等效。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对的是通过固定长度 `salg_name[64]` 使用超范围下标产生的未定义行为，实际写入仍在地址缓冲区内。候选改为按字节访问地址缓冲区，在原有长度检查下写入末字节，消除了该问题，并保留长名称的终止位置，属于有效的替代实现。([github.com](https://github.com/torvalds/linux/commit/92eb6c3060ebe3adf381fd9899451c5b047bb14d.patch)) |
+| 语义正确性 | 6 | 对原先接受的地址，终止位置及后续绑定行为保持一致；但上游将最小地址长度调整为固定头部加一个字节，即 25 字节。候选仍要求至少 88 字节，会对上游允许的紧凑地址（例如头部加 `"sha256\0"`）返回 `-EINVAL`，未实现相同的合法输入语义。([github.com](https://github.com/torvalds/linux/commit/92eb6c3060ebe3adf381fd9899451c5b047bb14d.patch)) |
+| 修复完整性 | 6 | 已覆盖公共绑定入口的长名称终止写入，但遗漏上游新增的柔性数组 UAPI 结构及配套长度检查，未覆盖 25–87 字节地址的绑定场景。现有长度范围内的算法查找、重复绑定、忙状态拒绝和失败清理路径未见新增遗漏。([github.com](https://github.com/torvalds/linux/commit/92eb6c3060ebe3adf381fd9899451c5b047bb14d.patch)) |
+| 回归安全性 | 9 | 根据目标版本结构布局，新旧写法对原有合法地址写入同一字节，旧 UAPI、名称截断方式及绑定回调参数均保持一致，未发现此次修改引入的功能回归。紧凑地址支持缺失已计入语义与完整性评分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3cea11cd5e3b00d91caf0b4730194039b45c5891/include/uapi/linux/if_alg.h)) |
+| 并发与资源安全 | 9 | 用户地址先复制到本次调用的内核缓冲区，末字节写入受长度检查约束；补丁未改变套接字锁、引用计数、绑定对象替换及失败释放顺序。核对绑定与回调清理路径后，未发现新增竞态、越界写、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3cea11cd5e3b00d91caf0b4730194039b45c5891/net/socket.c)) |
+
+补丁平均分：**7.8 / 10**。计算式：`(9 + 6 + 6 + 9 + 9) ÷ 5 = 7.8`。

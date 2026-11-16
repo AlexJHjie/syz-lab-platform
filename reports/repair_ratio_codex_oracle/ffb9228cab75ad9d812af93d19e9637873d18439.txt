@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本的调用路径与 skb 状态处理核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 新增检查能阻断传输头未设置的触发场景，但仍以传输头位置替代校验和起点。上游要求在拉取头部后，对 `CHECKSUM_PARTIAL` 直接验证 `csum_start`；候选补丁未恢复这一安全不变量。([github.com](https://github.com/torvalds/linux/commit/8d21e9963bec1aad2280cdd034c8993033ef2948.patch)) |
+| 语义正确性 | 4 | 将“传输头必须已设置”作为无条件发送前提，误拒绝上游允许的合法报文，包括无需部分校验和卸载、传输头未设置的报文。校验和卸载契约由 `csum_start`、`csum_offset` 和校验和状态决定，不能由传输头有效性替代。([github.com](https://github.com/torvalds/linux/commit/8d21e9963bec1aad2280cdd034c8993033ef2948.patch)) |
+| 修复完整性 | 3 | 遗漏“传输头已设置且通过位置检查，但实际校验和起点落在拉取范围内”的状态。两个字段独立，后续卸载处理也未补做边界校验；同时未实现上游仅对 `CHECKSUM_PARTIAL` 检查的状态区分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/17d8e3d90b6989419806c1926b894d7d7483a25b/include/linux/skbuff.h?review=1)) |
+| 回归安全性 | 4 | 新增条件会直接丢弃此前可继续发送的、传输头未设置的报文，包括上游明确考虑的 BPF 重定向来源，形成实际功能回归；保留原位置检查也继续误拒绝部分无需该校验的报文。([github.com](https://github.com/torvalds/linux/commit/8d21e9963bec1aad2280cdd034c8993033ef2948.patch)) |
+| 并发与资源安全 | 4 | 新增拒绝分支沿用既有释放和返回路径，未发现新增锁、引用计数或重复释放问题。但对获准继续发送的部分校验和报文，仍未保证实际校验和起点安全；后续 GRE 构头重设传输头并调用 `lco_csum()`，仍存在负长度校验和计算及越界读取风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/17d8e3d90b6989419806c1926b894d7d7483a25b/net/ipv4/ip_gre.c?review=1)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(4 + 4 + 3 + 4 + 4) ÷ 5 = 3.8`。

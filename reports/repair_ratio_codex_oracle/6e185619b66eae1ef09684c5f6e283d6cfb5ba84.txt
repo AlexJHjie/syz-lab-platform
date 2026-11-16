@@ -1,0 +1,13 @@
+我会读取上游提交的说明和完整 diff，并核对目标版本中的调用、错误处理及事务清理路径，再比较候选补丁的覆盖情况。
+
+候选补丁与上游的两处实质修改一致，均在引用增减失败时中止事务并退出循环。我正在核对基线中的公共退出路径，确认错误码、路径锁和部分修改的状态能按预期处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：拆分 extent 时增加引用、删除 extent 时减少引用若因内存不足失败，均立即中止事务并返回错误，消除了将可处理的分配失败升级为 `BUG_ON` 崩溃的根因。([github.com](https://github.com/torvalds/linux/commit/162d053e15fe985f754ef495a96eb3db970c43ed.patch)) |
+| 语义正确性 | 10 | 基线中 `break` 退出遍历循环后保留原始错误码；公共退出路径以 `!ret` 限制批量删除和替换项插入，因此失败后不会继续执行成功路径，也不会将失败的减引用计入 `bytes_found`。与上游错误处理语义一致。([github.com](https://github.com/torvalds/linux/blob/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/file.c)) |
+| 修复完整性 | 10 | 覆盖上游全部两处必要修复点，包括拆分已修改树项后的增引用失败，以及同轮遍历已有待删除项时的减引用失败。事务中止阻止部分修改提交，调用者沿既有错误路径退出；未发现上游已保护而候选遗漏的场景。([github.com](https://github.com/torvalds/linux/blob/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/file.c)) |
+| 回归安全性 | 9 | 成功路径及合法输入行为保持原样；失败时进入上游要求的事务中止及文件系统错误处理流程，调用者已有相应错误传播和清理逻辑。源码审查未发现新增回归，但一次 PoV 重放尚不足以验证广泛工作负载下的行为。([github.com](https://github.com/torvalds/linux/commit/162d053e15fe985f754ef495a96eb3db970c43ed.patch)) |
+| 并发与资源安全 | 9 | 复用既有事务中止机制发布错误状态并唤醒等待者；公共退出路径释放或解锁 B-tree path，事务清理等待写入者退出后回收延迟引用及相关资源。未发现新增锁序、引用计数或生命周期缺陷，但缺少并发故障注入验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/super.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

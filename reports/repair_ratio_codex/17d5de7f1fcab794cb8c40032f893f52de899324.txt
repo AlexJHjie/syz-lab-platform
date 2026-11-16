@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的读取流程及相关调用路径，最后按五项指标评分。
+上游仅修改了用户态拷贝前的任务状态，并明确说明原告警属于误报。候选补丁把状态恢复提前到了取得接收帧之后；我正在核对溢出分支、等待唤醒和退出清理，确认这一差异是否影响行为。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游明确将问题定性为在 `TASK_INTERRUPTIBLE` 状态调用 `copy_to_user()` 引发的误报告警。候选补丁在取得接收帧后恢复 `TASK_RUNNING`，保证所有用户态拷贝均满足上游要求，修复机制等效。([github.com](https://github.com/torvalds/linux/commit/fc01d8c61ce02c034e67378cd3e645734bc18c8c.patch)) |
+| 语义正确性 | 10 | 相比上游，候选补丁还在长度溢出分支提前恢复运行状态；该分支随后回收帧并退出，不再等待，因此不影响 `-EOVERFLOW`、`-EFAULT`、成功读取字节数及整帧消费语义。([github.com](https://github.com/torvalds/linux/blob/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+| 修复完整性 | 10 | 覆盖立即取得帧及阻塞唤醒后取得帧的拷贝路径，包括拷贝失败。无帧时的非阻塞返回、信号中断、挂断和对端关闭路径仍通过原有公共出口移除等待项并恢复运行状态，未发现上游修复范围内的遗漏。([github.com](https://github.com/torvalds/linux/blob/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+| 回归安全性 | 9 | 提前恢复状态仅发生在已取得帧、必然退出循环的分支，不改变空队列等待与接收回调的唤醒关系；溢出分支也不依赖继续保持可中断状态。源码核对未发现实质回归，但单次 PoV 重放不足以验证各种运行配置下的表现。([github.com](https://github.com/torvalds/linux/blob/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+| 并发与资源安全 | 10 | 取得帧时已在自旋锁保护下将其出队并释放锁；新增状态写入不改变锁、帧所有权或回收流程。取得帧后不再进入等待，无需新增睡眠条件屏障；重复设置 `TASK_RUNNING` 也符合既有状态处理方式，未发现新增丢失唤醒、UAF、重复释放或泄漏路径。([github.com](https://github.com/torvalds/linux/blob/8fe28cb58bcb235034b64cbbb7550a8a43fd88be/drivers/tty/n_hdlc.c)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

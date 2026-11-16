@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的工作项初始化、调度与销毁路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：reset 创建的状态在发布前完成 `crc_work` 初始化，消除仅依赖零初始化、随后对未初始化工作项调用 `flush_work()` 的根因。([github.com](https://github.com/torvalds/linux/commit/b30b61ff6b1dc37f276cf56a8328b80086a3ffca.patch)) |
+| 语义正确性 | 10 | 初始化时机及回调与上游一致；正确设置工作项状态、链表和回调，保留原有分配失败处理及 CRTC 状态关联顺序，满足后续调度和等待接口的要求。([github.com](https://github.com/torvalds/linux/commit/b30b61ff6b1dc37f276cf56a8328b80086a3ffca.patch)) |
+| 修复完整性 | 10 | 补齐 reset 创建路径，duplicate 路径原有初始化继续有效；覆盖初始状态直接销毁、提交后旧状态清理及失败事务清理。同一事务重复获取状态会复用已有对象，不会重复初始化工作项，未发现上游覆盖而候选遗漏的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1fc1cd8399ab5541a488a7e47b2f21537dd76c2d/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+| 回归安全性 | 9 | 修改仅初始化新分配且尚未发布的对象，不主动执行 CRC 回调，也不增加动态资源分配；原有 CRC 调度、返回值和错误处理保持一致。源码审查未发现新增回归，但现有验证未包含全面运行测试。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1fc1cd8399ab5541a488a7e47b2f21537dd76c2d/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+| 并发与资源安全 | 9 | 初始化发生于对象发布之前，不会重置正在排队或执行的工作项；保留销毁路径中先等待工作完成、再释放状态的顺序，未增加锁或引用计数操作。相关静态路径与上游等效，并发压力运行验证仍有限。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1fc1cd8399ab5541a488a7e47b2f21537dd76c2d/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

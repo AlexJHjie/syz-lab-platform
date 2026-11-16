@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核查目标版本中的调用链、状态转换与引用计数，最后按要求给出评分表和平均分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 上游修复的是无条件引用计数断言导致的误报警：并发停用后，另一调用者合法地仅持有一个引用。候选补丁在同一列表锁内先判断活动状态，已完成会话不再触发断言，消除了相同根因；保留活动状态下的检查具有引用所有权依据。([github.com](https://github.com/torvalds/linux/commit/d0553680f94c49bbe0e39eb50d033ba563b4212d.patch)) |
+| 语义正确性 | 9 | 新判断与实际停用函数的活动区间一致，包含等待中止状态。返回值、摘链、转为完成状态及释放列表引用的顺序均保持原样；重复停用仍返回非活动，不会再次推进下一会话。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/transport.c)) |
+| 修复完整性 | 9 | 修改作用于公共停用入口，覆盖完成与中止竞争、定时器超时及发送失败后的重复停用。设备或套接字清理直接调用已受锁保护的内部停用函数，本来不经过错误断言，无需另改；未发现上游涉及场景的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/transport.c)) |
+| 回归安全性 | 9 | 合法活动会话由列表和调用者分别持有引用，保留的条件断言不会因正常并发停用而误触发。补丁未改变传输、错误处理、定时器取消或后续队列推进，源码分析未发现新增功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/transport.c)) |
+| 并发与资源安全 | 9 | 状态判断、引用计数检查和实际停用处于同一列表锁临界区，其他停用者无法在其间移除列表引用。接收路径及定时器回调持有自身引用，完成状态阻止重复摘链和重复释放；未发现新增竞态、死锁或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/transport.c)) |
+
+补丁平均分：**9.0**，计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

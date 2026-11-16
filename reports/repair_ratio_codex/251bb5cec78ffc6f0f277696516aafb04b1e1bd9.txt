@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本中的日志与类型校验路径，再逐项比较候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游修复移除公共日志函数中可由用户控制的长字符串触发的截断告警，允许日志安全截断。候选仅缩短 FUNC_PROTO 非零名称错误分支的输出，公共 `WARN_ONCE` 仍然存在，未消除根因。([github.com](https://github.com/torvalds/linux/commit/cff36398bd4c7d322d424433db437f3c3391c491.patch)) |
+| 语义正确性 | 8 | 该分支仍拒绝非法名称并返回 `-EINVAL`，未改变类型校验条件；替换后的日志函数也保留日志启用检查。但错误输出丢失类型详情和结尾换行，诊断行为不完全等同于上游。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7e18e42e4b28/kernel/bpf/btf.c)) |
+| 修复完整性 | 2 | 未覆盖其他 BTF 类型名称输出，以及 BTF.ext 源码行经 `verbose_linfo` 进入公共日志函数的路径；这些路径仍可触发原告警。甚至 FUNC_PROTO 在元数据不足时仍通过原类型日志函数输出名称，单个分支的替换不能形成等效保护。([github.com](https://github.com/torvalds/linux/commit/cff36398bd4c7d322d424433db437f3c3391c491.patch)) |
+| 回归安全性 | 8 | 修改局限于非法输入的错误日志，未发现新增正常类型处理或返回值回归。可确认的行为退化是减少诊断信息并省略用户日志中的行终止符；没有证据支持据此认定更严重的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7e18e42e4b28/kernel/bpf/btf.c)) |
+| 并发与资源安全 | 9 | 新调用仅格式化固定文本和现有类型编号，沿用相同的有界日志写入机制；未新增分配、锁、引用计数或对象所有权变化，错误返回及清理路径不变。相关改动未显示新的竞态、越界写入、重复释放或泄漏问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7e18e42e4b28/kernel/bpf/btf.c)) |
+
+补丁平均分：**5.8 / 10**。计算式：`(2 + 8 + 2 + 8 + 9) ÷ 5 = 5.8`。

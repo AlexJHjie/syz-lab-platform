@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并结合目标版本的调用链、缓冲区分配及失败处理代码核对候选补丁。
+
+候选补丁能保护插件缓冲区自身的乘法并拒绝超过 INT_MAX 的分配，但上游还限制了周期大小，并保护了 OSS 层的两处尺寸乘法。我正在核对这些遗漏是否会被插件检查间接覆盖，以及失败后的资源处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 5 | 两次溢出检查有效保护插件分配尺寸，字节数上限也能阻止该处分配超过 INT_MAX；但未恢复上游对过大周期及转换后尺寸运算的整体约束，根因仅得到局部修复。([github.com](https://github.com/torvalds/linux/commit/efb6402c3c4a7c26d97c92d70186424097b6e366.patch)) |
+| 语义正确性 | 6 | 新增检查在释放缓冲区和更新状态之前返回 `-ENOMEM`，局部错误处理合理；但 OSS 层仍直接计算周期字节数及总缓冲区大小，并仅检查负值，未覆盖上游拒绝的零值和乘法回绕结果，尺寸状态的正确性仍有缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_plugin.c)) |
+| 修复完整性 | 4 | 遗漏初始周期上限和 OSS 层两处乘法保护；直接模式、无需转换插件及禁用插件的配置不会经过新增检查，无法形成等效保护。插件处也仅限制除以 8 后的字节数不超过 INT_MAX，明显宽于上游除以 8 前的 `1024 * 1024` 限制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_oss.c)) |
+| 回归安全性 | 8 | 对原本尺寸合理的请求，分配、复用和错误传播流程保持原样，未发现此次改动新增的功能或兼容性缺陷；过大请求限制不足属于修复遗漏，不能据此认定新增回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_plugin.c)) |
+| 并发与资源安全 | 6 | 新检查沿用参数锁保护，且在资源变更前退出；已有缓冲区仍可由重建或关闭路径释放，未发现新增竞态、UAF 或重复释放。但候选仍允许远超上游限制的大块插件分配，保留显著内存压力及资源耗尽风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/68453767131a5deec1e8f9ac92a9042f929e585d/sound/core/oss/pcm_oss.c)) |
+
+补丁平均分：**5.8 / 10**。计算式：`(5 + 6 + 4 + 8 + 6) ÷ 5 = 5.8`。

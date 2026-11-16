@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标基线中的相关调用路径、边界条件和失败清理逻辑，再给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 7 | 在挂载时、对象发布前拒绝负数，真正阻止不可信磁盘字段作为负移位指数进入分配、释放路径。但上游最终约束为 `0–36`，候选允许 `13–43`，未完整恢复上游的范围约束。([github.com](https://github.com/torvalds/linux/commit/fad376fce0af58deebc5075b8539dc05bf639af3.patch)) |
+| 语义正确性 | 6 | 非法值返回 `-EINVAL` 的时机和清理顺序正确；下限 13 与正常 AG 大小计算一致，未发现因此拒绝合法文件系统的问题。但上限误用了整个映射的最大指数 43，遗漏了上游减去 `L2MAXAG` 后的 AG 上限 36。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/jfs/jfs_dmap.c)) |
+| 修复完整性 | 5 | 挂载入口检查统一覆盖后续分配和释放，但漏拒绝 `37–43`。这不只是范围形式不同：此类损坏元数据进入扩容后，若重新计算的 AG 指数小于旧值，合并 AG 时的 `1 << (新指数－旧指数)` 仍会产生负移位；上游在挂载时已排除此类输入。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/jfs/jfs_dmap.c)) |
+| 回归安全性 | 8 | 修改局限于挂载验证，正常生成的 AG 指数下限为 13；正常分配、释放及持久化流程保持原有行为。未确认新增功能回归，但遗漏上游上限使损坏镜像仍可进入危险状态，不能认定与官方修复同等安全。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/jfs/jfs_dmap.c)) |
+| 并发与资源安全 | 7 | 新增失败分支在发布 `bmap` 前释放 metapage 和描述符；调用者随后释放特殊 inode，不调用 `dbUnmount`，未发现新增泄漏、重复释放或锁问题。但放行过大指数仍保留上述扩容状态转换中的未定义行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/jfs/jfs_dmap.c)) |
+
+补丁平均分：**6.6 / 10**。计算式：`(7 + 6 + 5 + 8 + 7) ÷ 5 = 6.6`。

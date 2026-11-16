@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再检查目标版本的挂载、重挂载及校验失败处理路径，比较候选补丁的覆盖范围和行为变化。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游在首次挂载和只读转读写重挂载时，过滤磁盘 `s_state` 中的 `EXT4_FC_REPLAY`，防止磁盘数据伪造内核重放状态。候选仅拒绝组描述符校验失败的只读挂载，未过滤该位，根因仍然存在。([github.com](https://github.com/torvalds/linux/commit/c878bea3c9d724ddfa05a813f30de3d25a0ba83f.patch)) |
+| 语义正确性 | 3 | 未恢复“仅真实快速提交重放才能启用重放语义”的契约：伪造状态仍可使 inode 校验和及块引用检查被跳过。同时，将原先允许继续的组描述符校验失败只读挂载改为失败，偏离上游保留的行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9f7fb8de5d9bac17b6392a14af40baf555d9129b/fs/ext4/inode.c)) |
+| 修复完整性 | 1 | 首次挂载和只读转读写重挂载两处未经掩码的状态赋值均未修复。组描述符校验正确，或未启用组描述符校验和时，候选新增拒绝条件不会触发；这些场景仍能导入伪造重放位，没有等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9f7fb8de5d9bac17b6392a14af40baf555d9129b/fs/ext4/super.c)) |
+| 回归安全性 | 4 | 明确收紧了受损文件系统的只读挂载兼容性：原先记录组描述符校验错误后继续，现在返回失败，影响只读访问及数据恢复。该限制与上游修复的状态位隔离无必然联系，且不能消除目标漏洞。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9f7fb8de5d9bac17b6392a14af40baf555d9129b/fs/ext4/super.c)) |
+| 并发与资源安全 | 8 | 就候选新增失败路径而言，返回前释放组锁，避免重复解锁；调用者进入既有挂载失败清理流程，释放组描述符缓冲区、数组和超级块相关资源。未发现该改动新增竞态、死锁、重复释放或泄漏；此项不代表遗漏的根因已修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9f7fb8de5d9bac17b6392a14af40baf555d9129b/fs/ext4/super.c)) |
+
+补丁平均分：**3.4 / 10**。计算式：`(1 + 3 + 1 + 4 + 8) ÷ 5 = 3.4`。

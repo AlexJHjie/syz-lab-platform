@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff 和目标版本源码，重点核对分配、释放及错误回滚路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复针对扩展位时序查询成功后临时缓冲区未释放的问题。候选在数据复制完成后释放该缓冲区，恢复分配与释放配对，与上游实质修复一致。([github.com](https://github.com/torvalds/linux/commit/50d34a0d151dc7abbdbec781bd7f09f2b3cbf01a.patch)) |
+| 语义正确性 | 10 | 数据位时序参数已逐项复制到设备私有结构，后续保存的指针指向该结构内成员，而非被释放的缓冲区；释放不改变参数、返回值或设备注册顺序。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/net/can/usb/gs_usb.c)) |
+| 修复完整性 | 10 | 覆盖启用扩展位时序的每个通道，以及查询成功后注册成功、注册失败和后续通道失败回滚的情况；查询失败仍由原分支释放，未启用该功能时不执行新增释放。上游处理的必要场景均得到覆盖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/net/can/usb/gs_usb.c)) |
+| 回归安全性 | 10 | 新增释放位于缓冲区最后一次使用之后、设备注册之前，正常配置及后续销毁均不再访问它；重复探测时各次分配独立配对，未引入重复释放或功能变化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/net/can/usb/gs_usb.c)) |
+| 并发与资源安全 | 10 | USB 控制查询同步等待完成，临时缓冲区未交给后续回调或长期持有者；成功与错误分支的释放互斥，不新增锁或引用计数要求，消除了本次修复涉及的泄漏且不会造成 UAF。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/usb/core/message.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

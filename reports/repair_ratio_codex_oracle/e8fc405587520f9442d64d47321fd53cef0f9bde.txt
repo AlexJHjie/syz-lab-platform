@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并核对目标版本的调用路径和边界行为后评分。
+已确认候选补丁与上游的实质修改一致：移除零容量设备绕过边界检查的条件。目标版本中，检查失败会进入现有的 I/O 错误完成路径；我正在核对零长度请求和资源收尾行为。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：零容量设备上的非零扇区请求也必须接受越界检查，消除了原先因容量为零而直接放行的根因，保护不限于触发 PoV 的 zram。([github.com](https://github.com/torvalds/linux/commit/3eb96946f0be6bf447cbdf219aba22bc42672f92)) |
+| 语义正确性 | 10 | 零容量时由请求长度比较直接判定越界，短路求值避免后续减法下溢；失败沿现有路径设置 `BLK_STS_IOERR` 并完成 bio。非零容量的范围判断、恰好到达设备末尾的合法请求及零扇区请求语义均保留。([github.com](https://github.com/torvalds/linux/blob/44c026a73be8038f03dbdeef028b642880cf1511/block/blk-core.c)) |
+| 修复完整性 | 10 | 覆盖上游涉及的公共提交检查路径，包括读写、discard、write-zeroes，以及设备初始零容量、初始化失败后仍为零容量和重置归零的状态。分区重映射及已重映射请求的处理与上游一致，无候选补丁特有的遗漏。([github.com](https://github.com/torvalds/linux/blob/44c026a73be8038f03dbdeef028b642880cf1511/block/blk-core.c)) |
+| 回归安全性 | 10 | 条件变化仅使零容量设备上的非零扇区请求进入既有错误分支；正常容量请求和零长度 flush 的既有处理保持不变。错误发生在驱动提交前，不会先产生部分设备操作再失败，也未增加分配或重试。([github.com](https://github.com/torvalds/linux/blob/44c026a73be8038f03dbdeef028b642880cf1511/block/blk-core.c)) |
+| 并发与资源安全 | 10 | 新增拒绝路径在获取驱动提交所需队列使用引用之前结束，沿既有 `bio_endio()` 完成链式计数、清理和回调；未增加锁或改变引用所有权。zram 原有重置互斥及等待未完成 I/O 的顺序得到保留。([github.com](https://github.com/torvalds/linux/blob/44c026a73be8038f03dbdeef028b642880cf1511/block/blk-core.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

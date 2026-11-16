@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，再结合目标版本源码核对相关调用路径、锁和清理时序。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 将失败路径的组 ID 清理移至释放 namespace 写锁之前，使共享状态判断与 ID 释放保持串行化，消除并发传播类型转换造成的竞态，恢复上游要求的安全不变量。([github.com](https://github.com/torvalds/linux/commit/cb2239c198ad9fbd5aced22cf93e45562da781eb.patch)) |
+| 语义正确性 | 10 | 结合目标版本核对，错误码、属性准备与提交顺序、成功路径均保持正确；失败时先回滚组 ID 再解锁，且仅在已取得 namespace 锁的传播属性分支执行。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+| 修复完整性 | 10 | 覆盖挂载有效性检查失败、命名空间检查失败及属性准备失败的统一清理出口，包括递归子树；组 ID 分配中途失败的局部回滚原本已在锁内，候选补丁保留该保护，与上游覆盖范围等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+| 回归安全性 | 10 | 清理仍仅释放非共享挂载的非零组 ID，保留合法共享组；无传播属性的调用、成功提交以及写者解除阻塞逻辑均不受影响。新增持锁区间只包含原有失败清理，与既有分配失败回滚的锁上下文一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+| 并发与资源安全 | 10 | 已核对传播类型转换及组 ID 释放实现：namespace 写锁将清理与竞争转换串行化，保护状态判断、ID 回收和子树遍历；清理前仍释放 mount 哈希锁，没有新增锁嵌套或引用计数操作，修复了相关重复回收风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/namespace.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

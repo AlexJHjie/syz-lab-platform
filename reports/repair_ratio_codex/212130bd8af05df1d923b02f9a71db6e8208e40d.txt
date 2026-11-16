@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、锁与设备生命周期，最后按五项指标评分。
+
+已读取上游提交的完整补丁。上游将工作队列的销毁从解绑阶段移到设备最终释放阶段；候选补丁仍在解绑时销毁工作队列，只将自动清理路径改为异步执行。我会继续核对显式解绑路径，以及异步清理期间重新打开和移除设备的行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 自动清理改为异步执行，使工作队列销毁不再发生于持有 `open_mutex` 的释放回调中，能够切断上游报告的循环等待关系。显式解绑也未持有该锁，因此不能仅因保留 `destroy_workqueue()` 就认定根因未修复。([github.com](https://github.com/torvalds/linux/commit/d292dc80686aeafc418d809b4f9598578a7f294f.patch)) |
+| 语义正确性 | 4 | 改变了最后关闭后的可观察行为：关闭返回时设备可能仍处于 `Lo_rundown`，随后打开可以成功，但立即重新配置或移除会返回 `-EBUSY`。上游保留同步清理，不引入这一依赖后台调度的失败窗口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/drivers/block/loop.c?raw=true)) |
+| 修复完整性 | 5 | 保留了状态防重入、请求队列冻结和资源清理，但遗漏异步清理期间重新打开旧分区的场景：`lo_open()` 允许在 `Lo_rundown` 状态打开，新增分区使用者可令清理中的分区重扫返回 `-EBUSY`；候选仍仅告警并转为 `Lo_unbound`，没有补偿清理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/drivers/block/loop.c?raw=true)) |
+| 回归安全性 | 4 | 存在可由调用链确认的新增竞态：最后关闭释放 `open_mutex` 后，其他任务可在后台清理开始前打开旧分区，阻止分区删除，造成解绑后旧分区残留。上游自动清理始终持有该锁，避免了这一窗口；此外立即复用设备的正常流程也可能新增失败。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/block/bdev.c?raw=true)) |
+| 并发与资源安全 | 5 | 延后释放模块引用、移除前等待清理工作，以及保留 `Lo_rundown` 防重入，提供了必要的生命周期保护；但 `Lo_rundown` 并不阻止打开设备，新增异步路径缺少与分区打开及清理失败处理之间的完整同步，仍有实质性并发缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/drivers/block/loop.c?raw=true)) |
+
+补丁平均分：**5.2 / 10**。计算式：`(8 + 4 + 5 + 4 + 5) ÷ 5 = 5.2`。

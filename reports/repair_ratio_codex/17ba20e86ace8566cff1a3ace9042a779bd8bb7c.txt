@@ -1,0 +1,13 @@
+我会读取上游提交的完整 diff，并对照目标版本的调用链、完成通知和设备移除路径，核查候选补丁的覆盖情况。
+
+已读到上游提交的完整 diff 和目标版本的 hwrng 核心代码。候选补丁删除了清理回调，上游则保留回调并改为完成通知；我会结合引用计数、重新选择设备和队列状态，判断这一差异是否影响实际行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游解决的是清理时等待设备归还缓冲区、导致缺熵时切换随机源挂起的问题。候选补丁使用驱动内部缓冲区并删除清理等待，使切换无需等待设备响应，同时避免未完成请求继续写入核心共享缓冲区，实现了等效的根因修复。([github.com](https://github.com/torvalds/linux/commit/2bb31abdbe55742c89f4dc0cc26fcbc8467364f6.patch)) |
+| 语义正确性 | 9 | 目标版本在最后一个 hwrng 引用释放时调用清理，此时已无持有引用的读取，因此删除清理回调无需额外唤醒活动读取者。候选仅在取得真实完成通知后清除 `busy`，并按可用长度复制；短读符合接口契约，未发现返回值或状态转换错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8e6dfc64f6135d1b6c5215c14cd30b9b60a0008/drivers/char/hw_random/core.c?x=1)) |
+| 修复完整性 | 9 | 覆盖了非阻塞请求后切换、反复切换并重新选择、请求在未选中期间完成、信号中断后继续读取以及分次消费缓存等场景。保留在途请求及其完成通知，避免重新选择时重复提交；设备移除和冻结仍沿原有唤醒、重置及注销路径清理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8e6dfc64f6135d1b6c5215c14cd30b9b60a0008/drivers/char/hw_random/core.c?x=1)) |
+| 回归安全性 | 8 | 固定大小内部缓存及允许短读符合核心调用方式，剩余数据通过偏移量继续消费，未发现破坏正常读取或重新选择行为的实质性回归。不过新增缓存状态和读取策略尚缺少跨架构、设备切换及移除压力测试，单次 PoV 不足以充分验证这些变化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8e6dfc64f6135d1b6c5215c14cd30b9b60a0008/drivers/char/hw_random/core.c?x=1)) |
+| 并发与资源安全 | 9 | 核心读取互斥锁串行化读取操作，完成通知同步回调写入的数据与索引；消费完缓存前不再提交同一缓冲区。内部缓冲区随设备对象存活，移除时仍先重置设备、等待读取引用释放并删除队列，再释放对象，未发现本次修改引入的 UAF、重复提交或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8e6dfc64f6135d1b6c5215c14cd30b9b60a0008/drivers/char/hw_random/core.c?x=1)) |
+
+补丁平均分：**8.8 / 10**。计算式：**(9 + 9 + 9 + 8 + 9) ÷ 5 = 8.8**。

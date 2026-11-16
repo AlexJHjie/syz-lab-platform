@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的回调、错误清理与资源生命周期，最后按要求给出评分表和平均分。
+
+候选补丁通过提前初始化全部工作项，消除了上游所修复的“取消未初始化工作项”问题；它还移除了完成回调中的重复初始化。我正在核对工作项取消后复用的语义，以及部分启动失败和重复清理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过检查工作项是否初始化来避免非法取消；候选在设备对象发布及任何错误退出之前初始化全部工作项，恢复了“取消前必须初始化”的不变量，实现等效保护，并非仅阻断 PoV。([github.com](https://github.com/torvalds/linux/commit/6f489a966fbeb0da63d45c2c66a8957eab604bf6.patch)) |
+| 语义正确性 | 9 | 工作项只初始化一次，完成回调继续调度原有提交函数；同步取消会清除取消状态，后续恢复传输可以复用工作项，无需重新初始化。未改变相关返回值及设备状态转换。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/kernel/workqueue.c?review=1)) |
+| 修复完整性 | 9 | 提前初始化覆盖端点检查失败、核心设备注册失败、部分 URB 提交失败、设备启动失败，以及挂起和断开清理；部分启动失败后再次调用停止函数时，全部工作项仍处于可合法取消的状态。未发现上游保护场景的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/drivers/media/usb/siano/smsusb.c)) |
+| 回归安全性 | 9 | URB 初始化前移不依赖尚未建立的核心设备或端点信息，也不会提交传输；取消尚未调度的已初始化工作项合法。正常接收、重新提交及挂起后恢复路径保持原有功能，未发现本次修改新增的实质性回归。([github.com](https://github.com/torvalds/linux/blob/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/drivers/usb/core/urb.c)) |
+| 并发与资源安全 | 9 | 移除回调中的重复初始化，避免重置仍可能被工作队列使用的状态；保留原有 URB 终止、工作同步取消和缓冲区归还顺序。就本次修改范围，未发现新增竞态、引用计数失衡或资源泄漏。([github.com](https://github.com/torvalds/linux/blob/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/include/linux/workqueue.h)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

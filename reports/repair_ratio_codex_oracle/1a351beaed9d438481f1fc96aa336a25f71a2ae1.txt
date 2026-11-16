@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并对照目标基线的调用路径与迭代器实现，检查候选补丁是否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游一样，在合并成功及两处拆分成功后使 Maple Tree 迭代状态失效，消除树结构变化后继续使用旧节点状态的根因，恢复后续遍历必须重新定位的安全不变量。([github.com](https://github.com/torvalds/linux/commit/59f2f4b8a757412fce372f6d0767bdb55da127a8.patch)) |
+| 语义正确性 | 10 | 唯一执行顺序差异是合并成功后将 `mas_pause()` 提前到 `vma = prev` 之前；该函数仅设置迭代器状态，不访问 VMA，两者等效。注销标志、上下文清除、唤醒及返回值语义均保持原有行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4da34b7d175dc99b8befebd69e96546c960d526c/lib/maple_tree.c)) |
+| 修复完整性 | 10 | 覆盖上游全部三处必要路径，包括同一轮内连续两次拆分、跨多个 VMA 的继续遍历及合并后的状态更新。拆分失败直接退出；首次拆分成功而第二次失败时也已失效迭代状态，无遗漏的后续旧状态访问。([github.com](https://github.com/torvalds/linux/commit/59f2f4b8a757412fce372f6d0767bdb55da127a8.patch)) |
+| 回归安全性 | 9 | 新增操作及触发条件与上游等效，保留合并、拆分、失败清理和重复注销的原有控制流；未发现新增功能或兼容性缺陷。结论来自源码审核与所述单次 PoV，尚无更广泛运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4da34b7d175dc99b8befebd69e96546c960d526c/mm/mmap.c)) |
+| 并发与资源安全 | 10 | 在既有 `mmap_write_lock` 保护下使缓存节点状态失效，后续 `mas_next()` 从树重新定位，避免沿用失效节点。新增代码不分配资源、不调整引用计数，也不改变锁和 VMA 清理顺序。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4da34b7d175dc99b8befebd69e96546c960d526c/fs/userfaultfd.c)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

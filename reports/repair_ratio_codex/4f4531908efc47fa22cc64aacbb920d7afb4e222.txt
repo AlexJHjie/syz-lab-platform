@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的重命名、配额及失败处理路径，再逐项评分。
+
+上游修复是在普通重命名中提前初始化源 inode 的配额；候选补丁还为交换重命名初始化了双方 inode。原站读取失败，已从官方 GitHub 仓库取得完整补丁，正在核对这两处初始化的时序、错误返回和引用管理。
+
+| 指标 | 分数 | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在源 inode 标脏、扩展 extra_isize 及可能分配或共享外部属性块之前初始化配额，恢复了上游要求的安全不变量。虽然初始化放在目标目录之后，但仍在重命名事务及相关 inode 修改之前，与上游保护效果等效。([github.com](https://github.com/torvalds/linux/commit/fae381a3d79bb94aa2eb752170d47458d778b797.patch)) |
+| 语义正确性 | 9 | 新增初始化均检查并直接返回错误，失败时尚未修改目录项。普通重命名保留目标 inode 的条件初始化；交换重命名双方均为已有对象，新增调用符合接口前提。未发现返回值或状态更新顺序错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/ext4/namei.c?raw=true)) |
+| 修复完整性 | 9 | 覆盖上游修复的普通重命名路径，包括覆盖、跨目录、目录及 whiteout 分支，并额外保护交换重命名中双方 inode 的标脏路径。初始化失败发生在获取目录缓冲区和创建 whiteout 之前，不增加遗漏的回滚义务。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/ext4/namei.c?raw=true)) |
+| 回归安全性 | 9 | 新增调用位于重命名事务开始之前，符合配额初始化可能需要独立事务的要求；已初始化对象会跳过重复获取，未启用配额时直接成功。交换路径增加的错误返回可避免配额准备失败后继续修改，未发现实质性功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/quota/dquot.c?raw=true)) |
+| 并发与资源安全 | 9 | 沿用 VFS 的对象锁定及配额子系统的锁、引用管理和 quotaoff 竞态处理。初始化失败会释放临时配额引用，成功引用由 inode 持有；重复调用不会重复挂接引用。未发现新增死锁、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/namei.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

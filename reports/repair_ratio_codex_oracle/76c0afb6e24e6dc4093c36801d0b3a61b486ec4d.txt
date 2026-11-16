@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：缩容截断成功后，立即将分配范围调整为剩余段空间，消除截断完成至 resize 最终提交之间仍按旧边界分配的窗口。([github.com](https://github.com/torvalds/linux/commit/fee5eaecca86afa544355569b831c1f90f334b85.patch)) |
+| 语义正确性 | 10 | 两个边界赋值的位置、条件和最终值均与上游等效。赋值顺序虽相反，但全程持有分配器同样使用的 `mi_sem` 写锁，中间状态不可被分配器观察；返回值、计数更新及段数更新语义保持正确。([github.com](https://github.com/torvalds/linux/commit/fee5eaecca86afa544355569b831c1f90f334b85.patch)) |
+| 修复完整性 | 10 | 覆盖上游涉及的缩容后日志初始分配及扩展分配路径；截断失败时不提前修改边界，后续日志构造或超级块提交失败时仍保留与已缩减段数一致的安全范围。重复缩容和等尺寸重试沿现有状态处理即可维持该不变量。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9a48d604672220545d209e9996c2a1edbb5637f6/fs/nilfs2/segment.c)) |
+| 回归安全性 | 10 | 修改仅发生在成功缩容分支，保留扩容时待尾部超级块迁移及提交成功后才扩大分配范围的必要顺序。重置自定义分配范围的行为亦与上游一致，未发现候选补丁新增的功能或兼容性缺陷。([github.com](https://github.com/torvalds/linux/commit/fee5eaecca86afa544355569b831c1f90f334b85.patch)) |
+| 并发与资源安全 | 10 | 边界与段数在同一 `mi_sem` 写锁临界区内更新，调用者还以 `ns_segctor_sem` 保护缩容操作；与分配器及范围设置操作互斥。未新增锁、内存分配或引用操作，原有缓冲区释放及错误退出路径保持完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9a48d604672220545d209e9996c2a1edbb5637f6/fs/nilfs2/sufile.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

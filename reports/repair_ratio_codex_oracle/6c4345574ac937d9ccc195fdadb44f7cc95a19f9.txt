@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标基线检查初始化失败时的钩子清理和资源释放路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游一样，在卸载能力检查失败时归还已转移的 hook 链表，使调用者能够释放节点，消除链表所有权丢失导致的泄漏。新增条件与此前转移链表的条件一致，具有等效保护。([github.com](https://github.com/torvalds/linux/commit/77972a36ecc4db7fc7c68f0e80714263c5f03f65.patch)) |
+| 语义正确性 | 9 | 保留原有 `-EOPNOTSUPP` 返回值及检查顺序。非 netdev 类型路径的链表本来为空，省略空链表回迁不改变行为；新增统计资源释放与其分配方式匹配。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c612826bec1441214816827979b62f84a097e91/net/netfilter/nf_tables_api.c)) |
+| 修复完整性 | 9 | 覆盖单设备、多设备及 INET ingress 的链表回收，也覆盖优先级不合法、hook 类型或设备卸载能力不受支持等失败分支；另外补齐携带计数器时的统计内存释放。失败发生在注册 hook 和加入事务之前，重复请求不会遗留本次分配。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c612826bec1441214816827979b62f84a097e91/include/net/netfilter/nf_tables.h)) |
+| 回归安全性 | 9 | 修改仅作用于初始化失败路径，成功创建及后续事务处理保持原有行为。未分配统计对象时 `free_percpu(NULL)` 安全；统计分配失败已提前返回，不会误释放错误指针，未发现新增功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c612826bec1441214816827979b62f84a097e91/net/netfilter/nf_tables_api.c)) |
+| 并发与资源安全 | 9 | 失败时对象尚未注册或发布，直接释放 hook 和统计内存无需等待 RCU；链表回迁后由原清理函数统一释放节点和模块引用，随后立即返回，不会进入事务回滚造成重复释放，也未新增锁顺序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4c612826bec1441214816827979b62f84a097e91/net/netfilter/nf_tables_api.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

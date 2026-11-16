@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标基线中的分配、错误退出及释放路径审核候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的是扩展位时序查询成功后临时缓冲区未释放。候选补丁在数据复制完成后释放该缓冲区，与上游恢复相同的资源生命周期不变量，真正消除了泄漏根因。([github.com](https://github.com/torvalds/linux/commit/50d34a0d151dc7abbdbec781bd7f09f2b3cbf01a.patch)) |
+| 语义正确性 | 9 | 位时序参数已逐字段复制到设备私有结构，后续指针指向该结构内的持久成员，释放临时缓冲区不会使参数失效。新增失败清理保留原有错误码及返回顺序，符合尚未注册设备的释放契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/net/can/usb/gs_usb.c)) |
+| 修复完整性 | 10 | 完整覆盖上游的成功路径释放，也覆盖查询成功后注册失败、后续通道创建失败及正常断开场景；另外补齐临时缓冲区分配失败和 USB 查询失败时的当前 netdev 释放。调用者只销毁此前成功创建的通道，不会重复释放当前失败对象。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/net/can/usb/gs_usb.c)) |
+| 回归安全性 | 9 | 新增释放均位于对象最后一次使用之后或立即返回之前；正常注册、位时序配置及不支持扩展特性的分支保持原有行为。源码审查未发现新增功能回归，但一次 PoV 重放尚不能代替相关故障路径验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/net/can/usb/gs_usb.c)) |
+| 并发与资源安全 | 9 | USB 控制请求同步完成，超时路径也会终止 URB，因此返回后释放缓冲区不会与传输并发访问。新增 netdev 释放发生在注册之前，当前对象尚未交给调用者；结合调用者回滚逻辑，未发现新增 UAF、重复释放或锁约束问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/52deda9551a01879b3562e7b41748e85c591f14c/drivers/usb/core/message.c)) |
+
+补丁平均分：**9.4**。计算式：**(10 + 9 + 10 + 9 + 9) ÷ 5 = 9.4**。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径、RCU 保护范围及资源释放时序。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同的安全不变量：先保存旧分类位图并替换映射，再等待 RCU 宽限期，最后释放旧位图，消除并发读者仍在遍历时提前释放导致的 UAF。([github.com](https://github.com/torvalds/linux/commit/0817534ff9ea809fac1322c5c8c574be8483ea57.patch)) |
+| 语义正确性 | 9 | 保留分类指针及级别的更新顺序、成功返回写入长度和缓存失效操作；解析或新位图构造失败时不替换旧映射。候选修改与上游的行为一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smackfs.c?x=1)) |
+| 修复完整性 | 9 | 两个写入接口均调用同一修复函数，两个读取接口的遍历均处于配套 RCU 读侧临界区内；重复更新由原有互斥锁串行化。空分类映射及构造失败时的临时位图清理也得到保留，未发现上游已覆盖而候选遗漏的必要场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smackfs.c?x=1)) |
+| 回归安全性 | 9 | 未改变合法输入、权限检查及接口格式；新增的同步等待与上游相同，位于允许睡眠的写入路径中。其代价是写入等待 RCU 宽限期，源码审查未发现新增功能或兼容性问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smackfs.c?x=1)) |
+| 并发与资源安全 | 9 | 旧指针在替换前保存，宽限期结束后仅释放一次；写者互斥避免连续更新交叉回收，读者通过 RCU 完成旧位图访问。失败分支继续释放临时分配，未发现本次修改引入的死锁、重复释放或泄漏；尚缺广泛并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e764bcd1cf72a2846c0e53d3975a09b242c04c9/security/smack/smackfs.c?x=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

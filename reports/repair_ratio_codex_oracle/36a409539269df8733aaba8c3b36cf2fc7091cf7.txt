@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并对照目标版本的更新、删除和清理路径，检查候选补丁是否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游实质修复一致：删除对旧结果的重新初始化，避免清零时丢失尚未释放的扩展资源指针，使旧动作及其数组由既有延迟清理路径释放，消除了该泄漏根因。([github.com](https://github.com/torvalds/linux/commit/399ab7fe0fa0d846881685fd4e57e9a8ef7559f7.patch)) |
+| 语义正确性 | 9 | 候选保留的 `old_r` 仅用于重定向 `r` 前判断是否复制旧分类结果，此处与上游改用 `if (r)` 等价。新结果赋值、动作替换及根指针发布顺序均与上游一致，无实质语义差异。([github.com](https://github.com/torvalds/linux/commit/399ab7fe0fa0d846881685fd4e57e9a8ef7559f7.patch)) |
+| 修复完整性 | 9 | 完美哈希替换时，旧表保留完整扩展信息供延迟销毁；非完美哈希更新时原本不会进入被删除分支。新建、连续替换、剩余分配失败回滚和最终清理均保留上游对应机制，未发现必要路径遗漏。([github.com](https://github.com/torvalds/linux/commit/399ab7fe0fa0d846881685fd4e57e9a8ef7559f7.patch)) |
+| 回归安全性 | 9 | 删除的分支还包含一次不必要的分配及其失败出口，候选与上游一样将其移除；正常参数校验、分类结果继承和动作更新机制保持一致。未发现由本次修改引入的功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aae703b02f92bde9264366c545e87cec451de471/net/sched/cls_tcindex.c)) |
+| 并发与资源安全 | 9 | 旧表仍经 RCU 工作延迟回收，清理回调在 RTNL 锁下销毁扩展后释放表内存；候选避免提前清零仍可能被读者访问的旧结果。就本次修改而言，未发现新增竞态、重复释放或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aae703b02f92bde9264366c545e87cec451de471/net/sched/cls_api.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

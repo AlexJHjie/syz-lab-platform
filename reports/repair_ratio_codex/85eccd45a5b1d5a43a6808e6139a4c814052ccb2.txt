@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再核对目标版本的地址校验与调用路径，判断候选补丁是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 改为通过地址缓冲区的字符指针写入最后一个字节，消除了对固定长度 `salg_name[64]` 使用越界下标的未定义行为；在调用者提供有效地址缓冲区的契约下，写入位置与上游一致，属于有效的替代修复。([github.com](https://github.com/torvalds/linux/commit/92eb6c3060ebe3adf381fd9899451c5b047bb14d.patch)) |
+| 语义正确性 | 6 | 保留了名称终止位置及原有绑定流程，但仍要求地址长度至少为 88 字节；上游改为至少 25 字节。因此，使用紧凑地址传入短算法名的合法请求，在上游可以进入算法绑定，候选补丁却直接返回 `-EINVAL`，存在明确的行为差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3cea11cd5e3b00d91caf0b4730194039b45c5891/include/uapi/linux/if_alg.h)) |
+| 修复完整性 | 6 | 已覆盖原有可接受长度范围内的终止写入问题，但遗漏上游对 25–87 字节地址的支持，也未提供上游新增的可变长用户态地址结构。安全核心得到修复，接口及边界行为未完整实现等效覆盖。([github.com](https://github.com/torvalds/linux/commit/92eb6c3060ebe3adf381fd9899451c5b047bb14d.patch)) |
+| 回归安全性 | 9 | 对基线原本接受的地址，新旧写法落在同一字节，保留类型截断、标志检查及传给绑定回调的名称内容；未发现新增功能错误或资源耗尽路径。短地址支持缺失属于相对上游的功能遗漏，并非新增的基线回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3cea11cd5e3b00d91caf0b4730194039b45c5891/crypto/af_alg.c)) |
+| 并发与资源安全 | 9 | 修改仅涉及绑定前的地址缓冲区写入；原有套接字锁、子对象引用检查、重复绑定时的对象替换、绑定失败及忙状态下的释放流程均保留。结合已检查的绑定回调，未发现本次修改引入竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3cea11cd5e3b00d91caf0b4730194039b45c5891/crypto/af_alg.c)) |
+
+补丁平均分：**7.8 / 10**。计算式：`(9 + 6 + 6 + 9 + 9) ÷ 5 = 7.8`。

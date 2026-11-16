@@ -1,0 +1,11 @@
+已读取上游提交说明和完整 diff，正在核对目标版本各协议回调，确认候选补丁生成的临时超时对象是否与上游直接读取默认策略等效，以及错误路径和引用计数是否安全。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过传入当前网络命名空间的默认超时策略消除空指针解引用；候选通过空属性表调用解析回调，将当前默认值复制到有效临时对象后序列化。已核对相关回调，该实现恢复了相同的安全不变量，并非仅阻断 PoV。([github.com](https://github.com/torvalds/linux/commit/8866df9264a34e675b4ee8a151db819b87cce2d3.patch)) |
+| 语义正确性 | 9 | 临时对象取自当前命名空间的实际配置，能够反映此前设置的超时值；查询不会修改默认策略。TCP、SCTP、DCCP 对未指定状态槽的调整仅作用于临时对象，且这些槽不被输出；保留了单播返回值及 `-EAGAIN` 转换语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/310c7585e8300ddc46211df0757c11e4299ec482/net/netfilter/nf_conntrack_proto_tcp.c)) |
+| 修复完整性 | 9 | 已核对上游涉及的 ICMP、TCP、UDP、DCCP、ICMPv6、SCTP 和通用协议：空属性表均能初始化序列化所需数据。虽未采用上游协议分支，但通过回调实现等效覆盖；不支持协议仍被原有检查拒绝，新增分配失败及消息构造失败路径均有清理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/310c7585e8300ddc46211df0757c11e4299ec482/net/netfilter/nf_conntrack_proto_sctp.c)) |
+| 回归安全性 | 8 | 未发现正常查询结果或默认配置被破坏；但相比上游直接使用现有策略，每次查询新增两次动态分配，增加了分配开销和内存紧张时返回 `-ENOMEM` 的失败机会。该影响有明确代码依据，未见进一步资源耗尽缺陷。([github.com](https://github.com/torvalds/linux/commit/8866df9264a34e675b4ee8a151db819b87cce2d3.patch)) |
+| 并发与资源安全 | 9 | 临时缓冲区在成功和失败路径均被释放，序列化完成后不再被引用；协议模块引用覆盖整个回调过程，新增的 `put` 与已有错误出口互斥，还补齐了原成功路径的引用释放。未发现新增 UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/310c7585e8300ddc46211df0757c11e4299ec482/net/netfilter/nf_conntrack_proto.c)) |
+
+补丁平均分：**8.8 / 10**。计算式：`(9 + 9 + 9 + 8 + 9) ÷ 5 = 8.8`。

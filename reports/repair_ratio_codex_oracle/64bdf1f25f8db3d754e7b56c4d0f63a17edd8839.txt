@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并核对目标版本中的调用路径、状态转换和引用计数处理后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复的根因是无条件要求引用计数至少为 2，导致合法的并发重复停用触发误告警。候选补丁仅在活动状态检查该条件，允许已停用会话以单个调用者引用再次进入，实现了等效修复。([github.com](https://github.com/torvalds/linux/commit/d0553680f94c49bbe0e39eb50d033ba563b4212d.patch)) |
+| 语义正确性 | 9 | 新增判断与实际摘链、释放列表引用使用相同的状态范围，包含 WAITING_ABORT；非活动状态不再误报。返回值、DONE 状态更新、引用释放及后续队列激活条件均保留原有语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/j1939-priv.h)) |
+| 修复完整性 | 9 | 保护位于公共停用入口，覆盖 EOMA 完成与 ABORT 并发、定时器超时、发送失败及 SIMPLE 回显等相关路径。首次停用后设置 DONE，后续停用既跳过告警，也不重复摘链或释放列表引用；未发现上游必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/transport.c?review=1)) |
+| 回归安全性 | 9 | 活动会话入链时取得列表引用，调用者另持引用，因此保留的条件告警在合法活动路径上成立。候选补丁只收窄诊断条件，未改变传输、错误处理或清理行为，未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/transport.c?review=1)) |
+| 并发与资源安全 | 9 | 状态检查与实际停用在同一活动列表锁内完成，其他 CPU 无法在检查后并发摘链并释放列表引用；接收查找和定时器回调各自持有引用。新增检查未引入锁顺序变化、引用失衡或重复释放路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c7d102232649226a69dddd58a4942cf13cff4f7c/net/can/j1939/transport.c?review=1)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

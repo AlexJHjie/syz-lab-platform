@@ -1,0 +1,11 @@
+已读取上游提交说明和完整 diff，并核对目标基线的发送、接收及 OOB 替换路径。候选补丁补上了析构回调；还需核查引用释放，以及上游同时加入的凭据和文件描述符传递语义。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 补上的析构回调能够释放 `maybe_add_creds()` 获取的 PID 引用，并保留发送内存记账释放，真正修复上游指出的引用泄漏。设置位置在获取引用之后、发布 skb 之前；此前的失败路径尚未获取该引用，因此不构成遗漏。([github.com](https://github.com/torvalds/linux/commit/2aab4b96900272885bc157f8b236abf1cdc02e08.patch)) |
+| 语义正确性 | 5 | 未实现上游对 OOB 消息的完整 SCM 初始化。单字节 OOB 携带的 `SCM_RIGHTS` 仍会在发送成功后被清理而未传递；显式凭据及安全标识也未复制到 OOB skb，在内联接收或旧 OOB 转为普通数据时，与上游修复后的可观察行为不同。([github.com](https://github.com/torvalds/linux/commit/2aab4b96900272885bc157f8b236abf1cdc02e08.patch)) |
+| 修复完整性 | 5 | PID 泄漏修复可覆盖 OOB 替换、接收和关闭时的最终释放，但缺少上游通过 `scm`、`fds_sent` 实现的辅助数据传递：尤其未覆盖没有普通数据承载 SCM 的单字节 OOB，也未实现相应文件引用附加及失败返回。多字节发送中，普通数据路径已有的 SCM 处理不能补足这些场景。([github.com](https://github.com/torvalds/linux/commit/2aab4b96900272885bc157f8b236abf1cdc02e08.patch)) |
+| 回归安全性 | 8 | 就候选新增行为而言，原有发送返回值、排队顺序及 OOB 状态切换得以保留，析构回调仍调用 `sock_wfree()`，未发现新增的明确功能回归。上述 SCM 语义缺失属于未完成上游修复的部分，不应再认定为本补丁新引入的退化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2eb29d59ddf02e39774abfb60b2030b0b7e27c1f/net/unix/af_unix.c)) |
+| 并发与资源安全 | 9 | 回调在持有对端状态锁且 skb 尚未发布时设置；接收队列与 OOB 指针持有的 skb 引用仍按原有规则释放，最终析构统一回收 PID 引用。核对重复 OOB 替换、窥视、内联接收及关闭清理路径，未发现该改动引入竞态、重复释放或新的引用泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2eb29d59ddf02e39774abfb60b2030b0b7e27c1f/net/unix/af_unix.c)) |
+
+补丁平均分：**7.2 / 10**。计算式：**(9 + 5 + 5 + 8 + 9) ÷ 5 = 7.2**。

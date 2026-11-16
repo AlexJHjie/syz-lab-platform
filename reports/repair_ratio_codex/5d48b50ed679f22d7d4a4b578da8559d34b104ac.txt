@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的 socket 分配、克隆与释放路径，判断候选补丁是否提供等效保护。
+
+上游修复会在中断上下文中为 socket 关联默认根 cgroup，并取得与释放路径配对的引用。候选补丁也做了这两步；我正在核对它未采用上游外围 RCU 临界区是否会影响安全性。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同安全不变量：中断上下文创建的 socket 关联默认根 cgroup，并取得 cgroup 和 BPF 引用，消除了原先提前返回导致空指针进入后续访问及释放路径的根因。([github.com](https://github.com/torvalds/linux/commit/78cc316e9583067884eb8bd154301dc1e9ee945c.patch)) |
+| 语义正确性 | 9 | 中断分支不会错误关联被中断任务的 cgroup，关联结果及引用操作与上游等效；普通进程上下文的选择与重试逻辑保持原有语义。赋值发生在 socket 对外可见之前，其与上游的局部操作顺序差异未造成接口行为变化。([github.com](https://github.com/torvalds/linux/commit/78cc316e9583067884eb8bd154301dc1e9ee945c.patch)) |
+| 修复完整性 | 9 | 修改位于公共分配入口，覆盖 NET/ROM 及其他中断上下文直接分配 socket 的路径；取得的两类引用与公共释放路径配对，克隆路径继续独立取得引用，克隆失败后的清理也能保持配对。未发现上游必要场景的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4357f03d6611753936e4d52fc251b54a6afb1b54/net/netrom/af_netrom.c)) |
+| 回归安全性 | 9 | 默认根 cgroup 的关联符合上游预期，原有父 socket 克隆继承及非中断分配行为得以保留；禁用 cgroup BPF 时对应引用操作为空实现。源码审核未发现新增功能错误或资源耗尽路径，但现有 PoV 重放不能替代完整配置与协议回归验证。([github.com](https://github.com/torvalds/linux/commit/78cc316e9583067884eb8bd154301dc1e9ee945c.patch)) |
+| 并发与资源安全 | 9 | 候选中断分支没有采用上游外围 RCU 临界区，但目标对象是静态且不销毁的默认根 cgroup，BPF 引用操作内部也有 RCU 保护，因此该差异不构成已确认缺陷。引用增减配对，未发现新增竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4357f03d6611753936e4d52fc251b54a6afb1b54/kernel/cgroup/cgroup.c)) |
+
+补丁平均分：**9.0**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

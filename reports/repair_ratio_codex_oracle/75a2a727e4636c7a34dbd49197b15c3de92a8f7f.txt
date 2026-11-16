@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明与 diff，并核对目标版本中相关调用路径和状态处理，再逐项评分。
+
+已读取上游完整补丁。候选补丁与上游的实质检查条件和插入位置一致；目前正核对目标版本中的缺页、重试及错误返回路径，确认覆盖范围和资源处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：对缺少 `VM_WRITE` 的 hugetlb 映射，在 GUP 权限检查阶段拒绝强制写入，阻止进入不支持的伪写缺页路径，而非仅抑制告警。实质逻辑与上游一致。([github.com](https://github.com/torvalds/linux/commit/f347454d034184b4f0a2caf6e14daf7848cea01c.patch)) |
+| 语义正确性 | 10 | 检查位于写访问且映射不可写的分支内，返回 `-EFAULT`；保留强制读、可写 hugetlb 映射及普通映射原有处理。GUP 的部分成功返回及调用者错误转换契约均得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/247f34f7b80357943234f93f247a1ae6b6c3a740/mm/gup.c)) |
+| 修复完整性 | 10 | 公共检查先于 hugetlb 页遍历，覆盖 `/proc/pid/mem`、ptrace 等相关入口；对尚未建立页表及已有只读页表均提前拒绝。跨 VMA、重复调用及释放映射锁后的重试仍经过权限检查，未发现相对上游的遗漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/247f34f7b80357943234f93f247a1ae6b6c3a740/mm/gup.c)) |
+| 回归安全性 | 10 | 拒绝范围与上游一致，仅限制 hugetlb 不支持的强制写场景，合法读写及普通映射的 COW 规则保持原有语义；候选补丁相对上游仅有注释措辞差异，未增加执行分支或副作用。([github.com](https://github.com/torvalds/linux/commit/f347454d034184b4f0a2caf6e14daf7848cea01c.patch)) |
+| 并发与资源安全 | 10 | 在现有 `mmap_lock` 保护下读取 VMA 属性，并在进入 hugetlb 缺页、分配及获取页面引用前返回；沿用既有退出和调用者清理路径，不引入新的锁顺序、引用计数变化或回滚负担。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/247f34f7b80357943234f93f247a1ae6b6c3a740/mm/gup.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

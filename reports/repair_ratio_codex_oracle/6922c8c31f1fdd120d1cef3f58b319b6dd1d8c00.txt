@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的调用链、失败清理路径及候选补丁进行核验。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 两处修改均与上游修复语义一致：仅在返回页数为正时释放页面，消除了负错误码转换为巨大无符号页数、导致越界访问及错误释放的根因。([github.com](https://github.com/torvalds/linux/commit/90ca6333fd65f318c47bff425e1ea36c0a5539f6.patch)) |
+| 语义正确性 | 10 | 正数但不足额时仍释放实际取得的页；零或负数时跳过该队列的释放；消费队列失败仍完整回滚生产队列，并保持原有错误返回与成功行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3dd0130f2430decf0cb001b452824515436986d2/drivers/misc/vmw_vmci/vmci_queue_pair.c)) |
+| 修复完整性 | 10 | 覆盖上游全部实质修改，以及创建、附加、旧式页面存储设置和重新映射所共用的内存获取路径；失败不会触发成功状态转换，后续映射失败的注销回滚也得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3dd0130f2430decf0cb001b452824515436986d2/drivers/misc/vmw_vmci/vmci_queue_pair.c)) |
+| 回归安全性 | 9 | 修改仅约束失败路径中的释放条件，合法输入、正常映射和既有接口行为均保持一致，未发现本次修改引入的功能或兼容性缺陷；现有单次 PoV 重放不足以证明全面运行时回归安全。([github.com](https://github.com/torvalds/linux/commit/90ca6333fd65f318c47bff425e1ea36c0a5539f6.patch)) |
+| 并发与资源安全 | 9 | 部分成功时按实际页数归还引用，消费队列失败时归还生产队列全部引用；既有互斥锁与按内存状态执行的清理机制得到保留，未发现新增竞态、重复释放或泄漏。并发运行验证仍有限。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3dd0130f2430decf0cb001b452824515436986d2/drivers/misc/vmw_vmci/vmci_queue_pair.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：**(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6**。

@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，并核对目标基线中的调用链、错误处理及资源释放路径，再按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 两个已修改入口消除了损坏 DAT 触发的 `WARN_ON`，避免其因 `panic_on_warn` 导致崩溃，并返回 `-EIO`。但上游在公共入口统一识别 DAT 块缺失；候选未覆盖 `nilfs_dat_mark_dirty()`，尚未全面恢复“元数据损坏必须作为文件系统错误处理”的不变量。([github.com](https://github.com/torvalds/linux/commit/5124a0a549857c4b87173280e192eea24dea72ad.patch)) |
+| 语义正确性 | 6 | 在 start/end 路径，直接调用 `nilfs_error()` 并返回 `-EIO`，基本实现了上游通过内部 `-EINVAL` 触发错误处理的效果，不能仅因错误码实现不同判错。但遗漏路径仍返回 `-ENOENT`，使 bmap 层无法识别损坏、设置错误状态并按挂载策略处理，返回值及状态语义不完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a962b54e162c2977ff37905726cab29728380835/fs/nilfs2/bmap.c)) |
+| 修复完整性 | 4 | 已覆盖 start/end 及经 end 进入的 update 路径；明确遗漏 direct、B-tree 的 volatile 缓冲区脏传播，以及 GC 脏传播调用的 `nilfs_dat_mark_dirty()`。这些路径在上游均受公共入口保护，候选仍将 DAT 块缺失作为 `-ENOENT` 向上传递，缺少等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a962b54e162c2977ff37905726cab29728380835/fs/nilfs2/btree.c)) |
+| 回归安全性 | 7 | 合法输入的成功路径、DAT 内容更新及原有失败返回分支均保持原状；已修改路径采用的文件系统错误处理机制也与上游最终使用的机制一致。未发现明确的正常功能回归，但错误状态处理提前至底层准备阶段，与上游在回滚并退出 bmap 操作后处理的时序不同，尚不足以认定边界行为已充分验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a962b54e162c2977ff37905726cab29728380835/fs/nilfs2/dat.c?x=1)) |
+| 并发与资源安全 | 7 | 未改变缓冲区引用、分配与释放规则，失败仍进入既有回滚路径，未发现新增 UAF、重复释放或泄漏。需要保留的风险是：候选在持有 bmap 锁的回调内调用 `nilfs_error()`，新增获取 `ns_sem` 和提交超级块的操作；上游相关路径在释放 bmap 锁后执行这些操作。目前证据不能确认死锁，也不足以充分验证这一新增锁嵌套。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a962b54e162c2977ff37905726cab29728380835/fs/nilfs2/btree.c)) |
+
+补丁平均分：**6.0 / 10**。计算式：`(6 + 6 + 4 + 7 + 7) ÷ 5 = 6.0`。

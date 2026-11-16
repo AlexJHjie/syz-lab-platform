@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标基线中的分配、释放及失败路径，最后给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 上游明确修复队列销毁时遗漏释放页指针数组的内存泄漏。候选补丁在逐页释放之后释放该数组，恢复分配与释放配对，与上游实质修复完全等效。([github.com](https://github.com/torvalds/linux/commit/b490207017ba237d97b735b2aa66dc241ccd18f5.patch)) |
+| 语义正确性 | 10 | 数组在逐页释放完成后才被释放，顺序正确；未设置容量的队列由零初始化保证数组指针为空，可安全释放。容量设置、重复设置的拒绝行为及接口返回值均保持原有语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/kernel/watch_queue.c)) |
+| 修复完整性 | 10 | 覆盖成功分配后经最终引用释放销毁的统一路径，包括关闭时仍有 watch 引用而延迟销毁的情况。分配失败时数组由原有局部回滚释放，尚未交给队列；新增释放不会与该回滚重复，未发现上游修复范围内的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/kernel/watch_queue.c)) |
+| 回归安全性 | 10 | 新增操作仅发生于队列最终销毁阶段。管道清理先清除 watches、释放残留缓冲区，再放下队列引用，因此不会提前释放正常通知操作需要的数组；没有改变通知、过滤或容量管理行为。([github.com](https://github.com/torvalds/linux/blob/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/fs/pipe.c)) |
+| 并发与资源安全 | 10 | 数组释放由最终一次引用释放触发；watch 持有队列引用，并在 RCU 延迟回调中归还，通知路径在 RCU 保护下检查失效状态后才访问数组。新增操作符合现有生命周期约束，消除数组泄漏，未引入重复释放或新的锁依赖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/kernel/watch_queue.c)) |
+
+补丁平均分：**10.0**。计算式：**（10 + 10 + 10 + 10 + 10）÷ 5 = 10.0**。

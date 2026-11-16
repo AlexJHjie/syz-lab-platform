@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再对照目标版本的相关源码，核查候选补丁的覆盖范围及回归风险。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游修复的根因是驱动未检查启动时的适配器类型及显示模式，导致在 VBE/GOP 等不支持的环境中仍被探测。候选补丁仅修改分辨率和偏移量的算术检查，未恢复设备及模式准入条件，原问题完整保留。([github.com](https://github.com/torvalds/linux/commit/0499f419b76f94ede08304aad5851144813ac55c.patch)) |
+| 语义正确性 | 2 | 上游要求 x86 上仅允许 EGA/VGA 类型及四种指定的 16 色图形模式，其余情况在注册驱动前返回 `-ENODEV`；非 x86 保持原有布尔标志语义。候选补丁未实现这些条件，不支持的启动环境仍进入注册及探测流程。([github.com](https://github.com/torvalds/linux/commit/0499f419b76f94ede08304aad5851144813ac55c.patch)) |
+| 修复完整性 | 1 | 上游对适配器类型和启动模式的两层检查均未覆盖，也没有其他等效机制。探测中的 `vga16fb_check_var()` 验证的是驱动预设的 framebuffer 参数，不能替代对实际启动环境的检查；候选修改因此不能阻止错误映射及 framebuffer 注册。([github.com](https://github.com/torvalds/linux/commit/0499f419b76f94ede08304aad5851144813ac55c.patch)) |
+| 回归安全性 | 8 | 对正常的非零宽度参数，减法式边界检查及除法式容量检查保留原有意图，并避免相应加法、乘法溢出。已核查的用户设置路径有最小分辨率及乘法溢出检查，探测路径使用固定有效参数；未确认候选修改引入新的正常功能回归，但这不弥补其修复目标缺失。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2a987e65025e2b79c6d453b78cb5985ac6e5eb26/drivers/video/fbdev/vga16fb.c)) |
+| 并发与资源安全 | 7 | 候选修改未新增共享状态、锁、引用计数或资源释放操作，未发现新增竞态、重复释放或泄漏。不过，上游通过注册前拒绝不支持的环境，避免后续设备创建、显存映射及 framebuffer 注册；候选仍允许这些不适用的资源操作，未达到上游的资源准入保护。([github.com](https://github.com/torvalds/linux/commit/0499f419b76f94ede08304aad5851144813ac55c.patch)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(1 + 2 + 1 + 8 + 7) ÷ 5 = 3.8`。

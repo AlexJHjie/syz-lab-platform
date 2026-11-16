@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、引用计数及失败清理路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 2 | 上游核心修复是以对象监视列表锁保护查重和插入，防止其他队列销毁时并发删除。候选仅处理队列已失效的分支，未增加该锁；调用者持有的 `key->sem` 无法阻止其他队列的清理，链表竞争根因仍在。([github.com](https://github.com/torvalds/linux/commit/e64ab2dbd882933b65cd82ff6235d705ad65dbb6.patch)) |
+| 语义正确性 | 4 | 队列失效时回滚计数和凭据并返回失败是有效改进，但返回 `-EPIPE` 与上游的 `-ENOENT` 不一致；此外仍在释放队列锁后才加入对象列表，清理可能先检查到节点尚未挂入，随后添加却返回成功，留下指向失效队列的监视。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e64ab2dbd882933b65cd82ff6235d705ad65dbb6/kernel/watch_queue.c)) |
+| 修复完整性 | 3 | 仅覆盖进入加锁时队列已经失效的场景，遗漏上游保护的查重遍历、其他队列清理与插入并发、两个链表登记与队列清理的协调；也未采用上游的 RCU 读侧保护和对象列表 RCU 发布操作。([github.com](https://github.com/torvalds/linux/commit/e64ab2dbd882933b65cd82ff6235d705ad65dbb6.patch)) |
+| 回归安全性 | 7 | 新增失败分支与目标调用者的直接释放路径匹配：凭据和计数由候选回滚，监视对象及调用者持有的队列引用由调用者释放，未发现新增重复释放或泄漏。正常成功路径基本保留，但失效队列的错误码与上游不同，兼容性未得到同等保证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e0dccc3b76fb35bb257b4118367a883073d7390e/security/keys/keyctl.c?x=1)) |
+| 并发与资源安全 | 2 | 查重遍历没有对象列表锁或 RCU 读侧保护，可能与其他队列清理后的延迟释放交错，访问已释放节点；插入也未与持列表锁的删除同步，仍可破坏链表及引用归属。新增失败分支的资源平衡不能消除这些严重并发缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e0dccc3b76fb35bb257b4118367a883073d7390e/kernel/watch_queue.c?x=1)) |
+
+补丁平均分：**3.6 / 10**。计算式：`(2 + 4 + 3 + 7 + 2) ÷ 5 = 3.6`。

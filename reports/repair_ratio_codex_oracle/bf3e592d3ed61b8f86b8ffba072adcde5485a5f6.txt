@@ -1,0 +1,10 @@
+我会读取上游提交的完整说明和 diff，并核对目标基线中的完成回调、重试及通知路径，再给出评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对完成回调可能运行于软／硬中断、却直接执行 fsnotify 的问题，将通知延迟至任务上下文。候选补丁对最终完成实现了同等保护；重试分支虽仍直接通知，但受 `io_rw_should_reissue()` 的 `in_task()` 检查保护，不构成中断路径遗漏。([github.com](https://github.com/torvalds/linux/commit/b000145e9907809406d8164c3b2b8861d95aecd1.patch)) |
+| 语义正确性 | 9 | 保留结果修正、短读写、文件位置更新及缓冲区归还逻辑，并显式保留同步成功路径的通知。重试时的通知延续基线行为；不能仅因其与上游统一延迟通知的形式不同而判错。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+| 修复完整性 | 9 | 覆盖异步成功、最终错误、同步完成及可重试错误；重试准备失败仍沿原失败完成路径处理。任务退出时，既有后备工作队列也会执行新增通知包装回调；IOPOLL 独立路径未被错误改动。源码检查未发现必要保护遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+| 回归安全性 | 9 | 同步完成继续直接通知，异步最终完成在发布完成结果前通知，保留可观察行为。写入冻结保护仍在原完成阶段释放，无须等待提交线程执行通知任务，未发现此次修改引入功能或兼容性回归；一次 PoV 通过仍不足以替代完整运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+| 并发与资源安全 | 9 | 通知发生在请求完成及资源释放之前，沿用既有任务工作队列和退出后备机制，未新增引用转移。`kiocb_end_write()` 保持每次写尝试原有的释放位置，新增通知函数不再释放冻结保护，未发现重复释放、泄漏或新增竞态。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

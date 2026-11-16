@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的 socket cgroup 分配、克隆及释放路径，比较候选补丁的保护范围和资源生命周期。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同的安全不变量：中断上下文创建的 socket 关联默认根 cgroup，并取得 cgroup 与 BPF 引用，消除提前返回留下空指针、随后访问或释放时崩溃的根因，保护不限于已重放的 PoV。([github.com](https://github.com/torvalds/linux/commit/78cc316e9583067884eb8bd154301dc1e9ee945c.patch)) |
+| 语义正确性 | 9 | 保留中断上下文不关联被打断任务 cgroup 的语义，普通任务上下文的选择及重试逻辑保持正确。虽然先写入指针再取得引用，但此时 socket 尚未对外发布，且默认根对象永久存在，未发现可观察行为偏差。([github.com](https://github.com/torvalds/linux/commit/78cc316e9583067884eb8bd154301dc1e9ee945c.patch)) |
+| 修复完整性 | 9 | 在公共分配入口统一修复，覆盖 NET/ROM 及其他中断上下文直接分配 socket 的路径；与既有克隆引用获取、克隆失败清理和最终释放机制配对。BPF 禁用及传统网络控制器配置差异不会留下上游所修复的空指针路径。([github.com](https://github.com/torvalds/linux/commit/78cc316e9583067884eb8bd154301dc1e9ee945c.patch)) |
+| 回归安全性 | 9 | 新分支执行与上游相同的根 cgroup 关联及引用操作，不新增可失败的分配、阻塞或重试；v1 的 classid、prioidx 与 v2 指针独立存储，未发现相关功能或兼容性回归。([github.com](https://github.com/torvalds/linux/commit/78cc316e9583067884eb8bd154301dc1e9ee945c.patch)) |
+| 并发与资源安全 | 9 | 候选分支没有上游的外层 RCU 临界区，但根 cgroup 无销毁竞态，BPF 引用操作内部已有 RCU 保护，因此该差异不构成锁或生命周期缺陷。取得的引用与释放路径配对，克隆亦独立增引用，未发现新增泄漏、重复释放或 UAF。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4357f03d6611753936e4d52fc251b54a6afb1b54/kernel/cgroup/cgroup.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

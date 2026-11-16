@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本的扫描处理路径、属性校验和资源生命周期后评分。
+
+已读取上游完整补丁，候选修改与其一致：在读取扫描类型前检查属性指针是否存在。目标版本的属性策略还会校验类型范围；我会继续核对错误返回、重复扫描和请求释放路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：先检查扫描类型属性指针，再读取属性值，消除缺失属性导致的空指针解引用，直接修复根因。([github.com](https://github.com/torvalds/linux/commit/02f18662f6c671382345fcb696e808d78f4c194a.patch)) |
+| 语义正确性 | 10 | 缺失属性返回 `-EINVAL` 并保留 extack；属性存在时，原有策略继续校验长度和类型范围，后续分支继续区分被动扫描与不支持的类型。检查存在性不会放行非法零值。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/net/ieee802154/nl802154.c?x=1)) |
+| 修复完整性 | 10 | 覆盖上游涉及的全部必要场景：缺失属性在分配请求和修改扫描状态前退出；正常扫描、重复扫描的 `-EBUSY`、不支持类型及回调失败时的请求释放均保持正确，没有遗漏上游保护路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/net/ieee802154/nl802154.c?raw=true)) |
+| 回归安全性 | 10 | 对通过属性校验的合法输入，执行路径和可观察行为保持一致；监控接口限制、默认扫描参数及错误处理顺序均保留。结合目标版本源码，未发现此次修改引入功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/net/ieee802154/nl802154.c?x=1)) |
+| 并发与资源安全 | 10 | 缺失属性提前返回仍由通用后处理释放设备引用和 RTNL 锁；请求分配、失败释放、成功后的 RCU 发布及完成或中止时的释放路径均保持原有约束。此次修复未增加共享状态操作或资源所有权转移。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/net/ieee802154/nl802154.c?raw=true)) |
+
+补丁平均分：**10.0 / 10**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

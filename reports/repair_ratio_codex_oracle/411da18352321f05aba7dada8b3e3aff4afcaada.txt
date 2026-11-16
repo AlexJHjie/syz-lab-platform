@@ -1,0 +1,10 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的初始化、失败回滚及清理路径，再据此评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：解析器初始化失败必须终止 RX 配置。正确检查并传播内存分配失败，避免将缺少 anchor、工作项尚未初始化的解析器作为成功对象使用。([github.com](https://github.com/torvalds/linux/commit/849f16bbfb686cf75e67c536d196027fa8bfc803.patch)) |
+| 语义正确性 | 10 | 保留初始化错误码并进入既有回滚链；调用者据此跳过接收回调安装、RX 配置提交及接收检查，并清除失败配置的加密信息。成功初始化的返回值和执行顺序保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/tls/tls_sw.c?x=1)) |
+| 修复完整性 | 10 | 覆盖直接软件 RX 配置及硬件 RX 配置内部共用的软件初始化路径；硬件初始化失败后的软件回退也再次受到检查。失败时释放并清空 AEAD、序列号、IV 和私有上下文，支持后续重试，未发现相对上游的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/tls/tls_device.c?x=1)) |
+| 回归安全性 | 9 | 修改仅在 RX 解析器初始化失败时改变控制流，成功 RX 路径和 TX 路径保留原有行为；失败配置不会进入已启用 RX 的关闭清理分支。源码核查未发现新增回归，但未独立执行构建及系统性故障注入测试。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/tls/tls_sw.c?x=1)) |
+| 并发与资源安全 | 10 | 配置沿用 socket 锁保护，失败发生在接收回调发布之前；此时 anchor 分配失败且工作项尚未初始化，直接释放配置资源符合生命周期要求，避免后续接收或关闭路径操作半初始化解析器，未引入新的锁或引用管理问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/tls/tls_strp.c?x=1)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

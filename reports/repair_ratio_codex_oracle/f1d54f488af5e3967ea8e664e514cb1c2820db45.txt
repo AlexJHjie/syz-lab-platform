@@ -1,0 +1,10 @@
+我会先读取上游提交的说明和完整差异，再核对目标版本中的调用链、错误处理和资源生命周期，最后按五项指标评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 仅消除了清位函数中两处分配失败直接触发的 BUG_ON。上游通过释放树锁、按原分配掩码重新预分配并继续操作，避免依赖原子分配成功；候选改为直接返回错误，且置位函数中的同类崩溃点仍全部保留，未恢复上游要求的安全不变量。([github.com](https://github.com/torvalds/linux/commit/5a75034e71ef5ec0fce983afcb6c9cb0147cd5b9.patch)) |
+| 语义正确性 | 3 | 返回 `-ENOMEM` 本身符合函数声明的错误返回约定，但目标版本的读取错误处理、范围解锁等调用者会忽略该返回值并继续执行。候选可能在尚未清除目标状态时返回，导致调用者后续行为与实际范围状态不一致，不能与上游的重试完成语义等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/extent_io.c)) |
+| 修复完整性 | 2 | 遗漏上游保护的置位路径，包括新节点插入、空洞填充及左右边界分裂的四处分配失败；也未实现非阻塞分配掩码下的锁外预分配。对于同一次清位操作中前段已完成、后段分裂失败的情况，直接退出且没有配套恢复或调用者重试，必要场景覆盖明显不足。([github.com](https://github.com/torvalds/linux/commit/5a75034e71ef5ec0fce983afcb6c9cb0147cd5b9.patch)) |
+| 回归安全性 | 3 | 无分配失败时基本保留原行为，但内存压力下新增了“清理未完成而调用者继续”的执行路径。已核实 `extent_clear_unlock_delalloc()` 忽略清位结果，随后处理页面状态，因此可能遗留 DELALLOC 状态及对应预留，破坏错误清理与页面处理的配合。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/extent_io.c)) |
+| 并发与资源安全 | 3 | 新增退出分支仍经过统一释放树锁的出口，未发现由此直接引入的重复释放；但解锁所需分裂失败时，目标范围可继续保留 `EXTENT_LOCKED`，且不会执行相应清位和唤醒。结合忽略返回值的解锁调用者，存在等待者长期阻塞及范围锁无法释放的实际风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3eb11fbb826879be773c137f281569efce67aa8/fs/btrfs/extent-io-tree.c)) |
+
+补丁平均分：**2.8 / 10**。计算式：`(3 + 3 + 2 + 3 + 3) ÷ 5 = 2.8`。

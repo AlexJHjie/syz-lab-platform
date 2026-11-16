@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本中相关描述符解析及端点创建路径，再据此评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 标准 MIDIStreaming 路径在计算输入、输出位图前限制数量不超过 16，确实消除了该路径的不安全移位；但遗漏上游同时修复的 Roland 私有描述符路径，其中两个数量仍直接参与移位，根因未全面消除。([github.com](https://github.com/torvalds/linux/commit/c06ccf3ebb7503706ea49fd248e709287ef385a3.patch)) |
+| 语义正确性 | 7 | 已修改路径对 1–16 的数量保留原有位图计算、端点状态更新及返回行为。额外拒绝零值与上游不同：原先安全地产生零位图，现在直接跳过端点，改变端点槽位分配；尚无证据表明这一差异必然造成正常功能错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8653b778e454a7708847aeafe689bce07aeeb94e/sound/usb/midi.c?audit=1)) |
+| 修复完整性 | 3 | `QUIRK_MIDI_ROLAND` 可直接进入私有描述符解析，绕过候选补丁的检查。候选既未限制该分支的输入、输出数量，也未实现上游遇到超限私有描述符后继续扫描、寻找后续可用描述符的行为，属于已确认的必要路径遗漏。([github.com](https://github.com/torvalds/linux/commit/c06ccf3ebb7503706ea49fd248e709287ef385a3.patch)) |
+| 回归安全性 | 8 | 新检查位于端点编号、间隔和位图写入之前，超限描述符不会留下部分端点状态，后续有效端点仍可继续解析。除零值处理的行为差异外，未发现新增的明确功能回归；Roland 漏洞残留属于修复遗漏，不作为新增回归重复认定。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8653b778e454a7708847aeafe689bce07aeeb94e/sound/usb/midi.c?audit=1)) |
+| 并发与资源安全 | 8 | 检查发生在初始化解析阶段，不新增分配、引用或锁操作；跳过描述符时尚未创建对应端点及 URB，原有后续创建流程继续适用。未发现此次改动引入竞态、UAF、重复释放或泄漏，也没有依据将残留移位问题扩大解释为这些资源缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/8653b778e454a7708847aeafe689bce07aeeb94e/sound/usb/midi.c?audit=1)) |
+
+补丁平均分：**6.0 分**。计算式：**(4 + 7 + 3 + 8 + 8) ÷ 5 = 6.0**。

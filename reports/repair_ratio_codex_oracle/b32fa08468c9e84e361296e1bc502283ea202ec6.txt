@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中的调用路径、状态转换和资源清理逻辑，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 上游通过 `pg_vec` 判断位图所有权，避免将联合体内残留的 V3 指针误释放。候选在 V3 清理时将与 `rx_owner_map` 重叠的 `pkbdq` 清零，使后续版本切换不再带入伪位图指针；在目标基线上构成等效修复。([github.com](https://github.com/torvalds/linux/commit/ec6af094ea28f0f2dda1a6a33b14cd57e36a9755.patch)) |
+| 语义正确性 | 9 | 清零发生在 V3 RX 环退出使用之后；成功创建时局部 `pg_vec` 已交换为 NULL，不会误清活动环。版本切换受 socket 锁及环存在性检查约束，原有返回值和合法操作行为得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c?x=1)) |
+| 修复完整性 | 9 | 已核对显式删除、关闭清理、重复创建与删除、切换至 V1/V2，以及初始化后因并发 mmap 而安装失败的回滚。产生 V3 指针的相关退出路径均经过新增清零；更早失败的路径尚未写入该指针，未发现上游必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c?x=1)) |
+| 回归安全性 | 9 | 修改仅清除停用的 V3 RX 状态；V1/V2 位图仍按原逻辑交换和释放，TX 环不进入新增分支，后续 V3 创建会重新初始化状态。源码核对未发现相关功能回归；验证范围仍限于静态分析及题述单次 PoV。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c?x=1)) |
+| 并发与资源安全 | 9 | 新增写入位于定时器同步关闭之后，避免回调访问已清零指针；结合既有网络同步和 socket 锁，未发现新增竞态、重复释放或泄漏。页向量继续由局部指针正常释放，清零不会丢失其释放所需引用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a763d5a5abd65797aec3dd1bf01fe2ccbec32967/net/packet/af_packet.c?x=1)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

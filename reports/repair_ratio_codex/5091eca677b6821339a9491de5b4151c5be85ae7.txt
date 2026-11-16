@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对基线源码中的延迟发送、恢复与断开清理路径。
+
+已读取上游完整补丁。候选补丁覆盖了上游对 skb 和散列表的释放，并额外归还了延迟发送持有的 PM 引用；基线的恢复失败路径也采用这一配对方式。我正在核对断开时的同步保障和 skb 释放接口，确认这两处差异是否带来回归。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 与上游一样，逐个取出延迟 URB，显式释放其 skb、散列表及 URB 引用，消除了原先仅解除锚定而遗漏附属内存的泄漏根因。([github.com](https://github.com/torvalds/linux/commit/a43206156263fbaf1f2b7f96257441f331e91bb7.patch)) |
+| 语义正确性 | 9 | 基线中 `dev_kfree_skb_any()` 在该进程上下文下调用上游使用的释放接口，释放语义等效；新增 PM put 配对发送入锚前成功取得的引用，与恢复提交失败时的处理一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/6879c2d3b96039ff1668b4328a4d0dd3ea952cff/net/core/dev.c)) |
+| 修复完整性 | 9 | 循环覆盖空锚、全部残留延迟 URB，以及有无散列表的情况；恢复成功或失败时已取出的 URB 不会再次进入断开清理。未发现遗漏上游所保护的必要路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6879c2d3b96039ff1668b4328a4d0dd3ea952cff/drivers/usb/core/urb.c)) |
+| 回归安全性 | 9 | 保留先注销网络设备、再清理延迟请求、最后解绑及释放设备的顺序。新增 PM put 只针对仍在锚中的请求，不会重复归还已提交请求由完成回调释放的引用；未发现相关功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6879c2d3b96039ff1668b4328a4d0dd3ea952cff/drivers/net/usb/usbnet.c)) |
+| 并发与资源安全 | 9 | 取锚操作在内部锁下转移 URB 引用，随后释放与其所有权一致；USB 解绑的设备锁及网络注销、停止流程提供既有同步保障。新增异步 PM put 不同步触发恢复，未发现新增死锁、重复释放或 UAF。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6879c2d3b96039ff1668b4328a4d0dd3ea952cff/drivers/usb/core/urb.c)) |
+
+补丁平均分：**9.0**；计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

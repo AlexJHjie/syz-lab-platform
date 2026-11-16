@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、状态更新及回滚路径，最后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 与上游恢复相同的安全不变量：在允许返回错误的准备阶段拒绝 `start > 当前检查点号` 的损坏 DAT 条目，避免其进入无法返回错误的提交阶段并触发 WARN／panic，属于根因修复。([github.com](https://github.com/torvalds/linux/commit/602ce7b8e1343b19c0cf93a3dd1926838ac5a1cc.patch)) |
+| 语义正确性 | 9 | 保留上游的 `-EINVAL` 错误契约及 bmap 层转换为 `-EIO` 的处理；允许 `start == cno`，正常条目的提交行为不变。主要差异是提前到释放准备之前检查，损坏条目会优先报告元数据错误，符合此次修复目的。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3e0e1e23c70455916ff3472072437b3605c6cfe/fs/nilfs2/bmap.c)) |
+| 修复完整性 | 9 | 检查位于共用入口，覆盖直接映射和 B 树的删除、映射转换及更新传播路径，也覆盖零／非零物理块号与单／多版本对象。多层准备失败时，当前请求自行释放，先前成功请求沿原有回滚路径清理，未发现相对上游的必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3e0e1e23c70455916ff3472072437b3605c6cfe/fs/nilfs2/bmap.h?full=1)) |
+| 回归安全性 | 9 | 合法输入仍执行原有释放准备和提交操作。提前拒绝损坏条目，还避免了上游检查位置可能已经取得分配器描述块、位图块引用后，仅释放条目引用的问题；未发现本次改动引入的功能回归。([github.com](https://github.com/torvalds/linux/commit/602ce7b8e1343b19c0cf93a3dd1926838ac5a1cc.patch)) |
+| 并发与资源安全 | 9 | 沿用原有 bmap 与事务同步机制；缓存检查点号未改变相关串行化约束。新增失败分支在解除原子映射后释放条目引用，且尚未获取释放准备所需的额外引用，不会因此产生泄漏、重复释放或新增锁顺序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c3e0e1e23c70455916ff3472072437b3605c6cfe/fs/nilfs2/bmap.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

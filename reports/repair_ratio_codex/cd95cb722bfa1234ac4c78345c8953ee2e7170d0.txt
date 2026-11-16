@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再结合目标版本的调用链和内联数据状态转换，核对候选补丁的覆盖范围与回归风险。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：即使 `MAY_INLINE_DATA` 已清除，只要实际内联数据仍存在，就禁止进入 extent 查找，消除将内联内容误作 extent 树解析而触发 UAF 的根因。([github.com](https://github.com/torvalds/linux/commit/835659598c67907b98cd2aa57bb951dfaf675c69.patch)) |
+| 语义正确性 | 10 | 内联数据尚未实际转换时没有已分配的物理簇，返回 0 符合接口契约，并让调用者正确预留空间；实际转换完成后，仍执行原有映射查询及错误返回逻辑。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/extents.c?x=1)) |
+| 修复完整性 | 10 | 覆盖初始可内联状态、延迟转换已清状态但仍保留内联数据的窗口，以及窗口内后续多块和重复写入。保护位于公共查询入口；转换准备失败、空间预留失败及插入失败后的释放路径均保留，未发现上游必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/inline.c)) |
+| 回归安全性 | 9 | 新增提前返回仅作用于实际仍含内联数据的对象，与延迟分配映射函数已有判断一致；正常 extent 查询、写回转换及截断清理保持原有行为。源码审查未发现新增回归，但现有一次 PoV 重放不足以验证广泛运行场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/inode.c?x=1)) |
+| 并发与资源安全 | 9 | 判断在 extent 路径分配前完成，不新增锁、引用或资源所有权转移；调用链继续持有原有 `i_data_sem`，空间预留失败回滚保持配对。未发现新增竞态、死锁或泄漏，但尚无并发压力及故障注入验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/extents.c?x=1)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的事件分配、复制和释放路径，判断候选补丁是否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是内嵌文件句柄缺少 usercopy 白名单，导致合法复制触发告警或拒绝。上游通过栈缓冲中转，候选补丁精确放行 `fid.fh` 字段；结合现有长度分流，两者对目标问题提供等效修复。([github.com](https://github.com/torvalds/linux/commit/b2d22b6bb33aac10c415e4ba13c8eade201c6f09.patch)) |
+| 语义正确性 | 9 | 保留原有复制长度、事件格式、补零和 `-EFAULT` 返回行为；白名单偏移与大小由字段自动计算，适配 32 位和 64 位的内嵌容量，没有扩大实际输出范围。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/12ad143e1b803e541e48b8ba40f550250259ecdd/fs/notify/fanotify/fanotify_user.c)) |
+| 修复完整性 | 9 | 覆盖所有从普通事件缓存复制内嵌句柄的路径，包括长度恰等于内嵌容量的边界；较长句柄仍从独立分配区复制，memcg 子缓存继承白名单。FID 模式仅允许通知类，权限事件缓存未修改不构成遗漏；编码失败事件也不会进入句柄复制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/12ad143e1b803e541e48b8ba40f550250259ecdd/fs/notify/fanotify/fanotify.h)) |
+| 回归安全性 | 9 | 未发现相关功能回归。放行范围限定于句柄数组，其他字段仍受检查；缓存对象大小、对齐和失败时的 panic 契约保持一致。白名单使缓存不再参与合并，会改变少量缓存开销，但没有证据表明会造成资源耗尽。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/12ad143e1b803e541e48b8ba40f550250259ecdd/include/linux/slab.h)) |
+| 并发与资源安全 | 9 | 修改仅发生在初始化时的缓存配置，未增加运行时共享状态或临时资源；事件出队、复制失败后的销毁、外置句柄释放及引用释放路径保持原有生命周期，未发现新增竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/12ad143e1b803e541e48b8ba40f550250259ecdd/fs/notify/fanotify/fanotify_user.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

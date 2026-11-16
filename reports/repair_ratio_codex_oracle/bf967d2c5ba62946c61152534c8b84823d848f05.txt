@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并对照目标版本的连接流程和路由引用生命周期检查候选补丁。
+候选补丁与上游的实质修改一致，均删除了路由引用交给套接字缓存后的多余释放。我正在核对注册失败后的重试、缓存重置和关闭路径，确认引用生命周期是否存在缺口。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：`sk_setup_caps()` 将路由引用交给套接字缓存且不增加引用计数，删除随后的释放可消除缓存持有悬空指针、后续重置触发 UAF 的根因。([github.com](https://github.com/torvalds/linux/commit/bfacfb457b36911a10140b8cb3ce76a74883ac5a.patch)) |
+| 语义正确性 | 9 | 符合路由引用转移契约；保留 MTU 计算、注册结果及连接状态更新顺序，注册失败仍不设置已连接状态。相关行为与上游等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/86bbbebac1933e6e95e8234c4f7d220c5ddd38bc/net/core/sock.c?x=1)) |
+| 修复完整性 | 8 | 覆盖上游针对连接成功、注册失败后重试及缓存替换、重置的保护，未发现相对上游的遗漏。但目标版本关闭及析构路径未释放保留下来的缓存引用，资源生命周期仍不完整；这一局限也存在于该上游修复后的代码中。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/86bbbebac1933e6e95e8234c4f7d220c5ddd38bc/include/net/sock.h?x=1)) |
+| 回归安全性 | 6 | 正常连接流程得以保留，但删除释放后，若关闭前没有缓存替换或重置，路由引用会遗留；反复创建、连接并关闭套接字可累积资源占用。这与本次引用保留直接相关，并非无关历史问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/86bbbebac1933e6e95e8234c4f7d220c5ddd38bc/drivers/net/ppp/pptp.c?x=1)) |
+| 并发与资源安全 | 6 | 保留套接字锁及缓存原有的原子替换机制，消除了过早减引用导致的 UAF；但关闭、协议析构和通用套接字析构均未补上缓存引用释放，存在可确认的引用泄漏。PPP 解绑也只处理通道，不释放该缓存。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/86bbbebac1933e6e95e8234c4f7d220c5ddd38bc/include/net/sock.h?x=1)) |
+
+补丁平均分：**7.8 / 10**。计算式：**（10 + 9 + 8 + 6 + 6）÷ 5 = 7.8**。

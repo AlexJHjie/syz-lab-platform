@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中幂等加载的调用链、失败路径和资源生命周期。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 在读取失败和解压失败的两个提前返回点补齐完成操作，使栈上幂等节点在返回前移出哈希表，并唤醒同一 inode 的等待者；与上游封装辅助函数的方式具有等效的生命周期保护，真正消除了悬空栈节点的根因。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+| 语义正确性 | 8 | 新增调用传递原始错误码，保留正常加载及等待者的返回语义。但仍将读取失败的负错误码累加到 `invalid_kread_bytes`，导致启用模块统计时字节计数失真；上游明确删除了该更新。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+| 修复完整性 | 8 | 覆盖了两个遗漏的错误出口，包括未启用解压时的“不支持”返回；后续加载成功和失败仍通过原有完成操作收尾。安全清理路径完整，但遗漏了上游同时修复的读取失败统计问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+| 回归安全性 | 9 | 修改仅在已确定失败的出口执行完成通知，未改变合法模块的加载流程、错误码或原有回滚顺序；读取及解压资源仍由既有路径释放，未发现新增功能错误或重复释放。统计错误属于未修复问题，并非新增回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+| 并发与资源安全 | 9 | 复用现有自旋锁保护的完成函数，按“摘链、写入结果、唤醒”顺序处理当前节点及同 inode 等待者；失败后的重复加载不会再访问遗留栈节点，也不会对同一执行路径重复完成。未发现新增竞态、死锁或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/995b406c7e972fab181a4bb57f3b95e59b8e5bf3/kernel/module/main.c)) |
+
+补丁平均分：**8.6 / 10**。计算式：`(9 + 8 + 8 + 9 + 9) ÷ 5 = 8.6`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用与清理路径，判断候选补丁是否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过显式判空避免未初始化超级块的解引用；候选通过提前检查镜像更新标志实现等效保护。基线中 `sbi` 零初始化，进入 `ntfs_fill_super()` 前不会设置该标志，而该函数首先设置 `sbi->sb`，因此候选消除了实际可达路径上的空指针解引用。([github.com](https://github.com/torvalds/linux/commit/321460ca3b55f48b3ba6008248264ab2bd6407d9.patch)) |
+| 语义正确性 | 9 | 未初始化且无更新标志时，候选返回 0，上游返回 `-EINVAL`；相关清理调用忽略返回值，因此没有可观察的错误传播差异。超级块有效时，无须更新的返回行为及实际镜像更新顺序均保持一致。([github.com](https://github.com/torvalds/linux/commit/321460ca3b55f48b3ba6008248264ab2bd6407d9.patch)) |
+| 修复完整性 | 9 | 覆盖参数解析失败、进入挂载初始化前退出、挂载中途失败和卸载清理；同步及日志重放路径已有有效超级块。镜像写入成功后设置标志、更新成功后清除标志、I/O 失败时保留标志的重试行为不受影响。未发现基线中可达的“标志已设置但超级块为空”遗漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b253435746d9a4a701b5f09211b9c14d3370d0da/fs/ntfs3/super.c)) |
+| 回归安全性 | 9 | 修改仅将超级块读取及块大小访问移至已有提前返回之后；正常镜像复制、等待写回、错误退出和更新标志处理均保持原有行为，未发现本次修改引入的功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b253435746d9a4a701b5f09211b9c14d3370d0da/fs/ntfs3/fsntfs.c)) |
+| 并发与资源安全 | 9 | 未新增锁、引用或资源分配；缓冲区加锁、释放及错误路径保持原有逻辑。未初始化上下文清理现在能够安全越过镜像更新并继续释放资源；保护成立依赖于已核对的初始化时序，无须新增并发同步。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b253435746d9a4a701b5f09211b9c14d3370d0da/fs/ntfs3/fsntfs.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

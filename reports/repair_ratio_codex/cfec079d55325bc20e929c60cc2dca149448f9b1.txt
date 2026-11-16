@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中相关的分配、失败回滚和释放路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的根因是队列销毁时释放了通知页和位图，却遗漏动态分配的页指针数组。候选补丁在最终析构中释放该数组，恢复分配与释放配对，消除泄漏根因，与上游修复等效。([github.com](https://github.com/torvalds/linux/commit/b490207017ba237d97b735b2aa66dc241ccd18f5.patch)) |
+| 语义正确性 | 10 | 先遍历数组释放通知页，再释放数组，顺序正确；未设置容量的队列由零初始化保留空指针，可安全清理。接口返回值、容量设置和通知处理语义均保持不变。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/kernel/watch_queue.c)) |
+| 修复完整性 | 10 | 已核对成功分配后的最终销毁、未配置队列、重复设置容量及分配失败回滚：成功分配的数组由新增释放覆盖；重复设置被拒绝；失败路径释放局部数组且不将其发布到队列，不会与新增释放重复。覆盖上游针对本次泄漏修复的全部必要场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/kernel/watch_queue.c)) |
+| 回归安全性 | 10 | 管道销毁时先清除监视并释放管道缓冲区，再放下队列引用；新增释放位于最终析构中，且在数组最后一次遍历之后。相关正常使用与清理顺序得到保留，未发现本次修改引入的功能或兼容性回归。([github.com](https://github.com/torvalds/linux/blob/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/fs/pipe.c)) |
+| 并发与资源安全 | 10 | 最终析构由队列引用计数归零触发；监视持有队列引用，并在 RCU 延迟回调中释放。补丁沿用既有生命周期保护，仅补齐数组释放，不新增锁或引用变化；结合缓冲区先行清理的顺序，未发现新增竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/34e047aa16c0123bbae8e2f6df33e5ecc1f56601/kernel/watch_queue.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

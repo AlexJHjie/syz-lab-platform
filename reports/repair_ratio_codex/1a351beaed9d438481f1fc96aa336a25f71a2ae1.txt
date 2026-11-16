@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中相关调用路径及迭代器状态处理，最后按指定格式评分。
+已读到上游完整补丁：它在合并成功和两处分裂成功后分别调用 `mas_pause()`；候选补丁也覆盖了这三处。接下来核对 `mas_pause()` 的状态语义、连续分裂和失败退出路径，判断合并分支中的调用顺序差异是否有影响。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：VMA 合并或分裂成功后使缓存的 Maple Tree 节点状态失效，后续遍历重新定位，消除树修改后沿用失效节点的根因。([github.com](https://github.com/torvalds/linux/commit/59f2f4b8a757412fce372f6d0767bdb55da127a8.patch)) |
+| 语义正确性 | 10 | 合并分支唯一实质顺序差异是将 `mas_pause()` 放在 `vma = prev` 前；该函数仅设置迭代器状态，不访问 VMA，两者等效。后续遍历、标志及上下文更新、返回值均保持上游语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/4da34b7d175dc99b8befebd69e96546c960d526c/lib/maple_tree.c)) |
+| 修复完整性 | 10 | 覆盖上游全部三处修改路径，包括前后及双向合并、左右边界分裂、同一轮连续两次分裂和跨 VMA 迭代。重复暂停只写入相同状态；分裂失败直接退出，不再使用缓存节点，首次分裂成功而第二次失败也无遗漏。([github.com](https://github.com/torvalds/linux/commit/59f2f4b8a757412fce372f6d0767bdb55da127a8.patch)) |
+| 回归安全性 | 10 | 修改效果与上游等效，保留注销范围、缺页等待者唤醒、写保护解除、合并后属性更新以及失败时已有的部分完成行为；新增操作不分配资源，也不引入新的失败点。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/4da34b7d175dc99b8befebd69e96546c960d526c/fs/userfaultfd.c)) |
+| 并发与资源安全 | 10 | 树修改和迭代继续受 `mmap_write_lock` 保护；暂停状态使后续 `mas_next()` 从树重新定位，避免使用失效节点。未改变锁顺序、引用计数或分裂失败清理，且暂停操作本身不解引用旧节点。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/4da34b7d175dc99b8befebd69e96546c960d526c/fs/userfaultfd.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

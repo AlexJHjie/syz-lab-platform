@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的相关调用路径与元数据处理，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 目标版本允许缓存不配置分配元数据，此时获取函数返回 NULL。候选补丁与上游修复一致，在访问辅助栈字段前检查返回值，直接消除该空指针解引用根因。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/common.c)) |
+| 语义正确性 | 10 | 无元数据时跳过辅助诊断记录，符合该 void 接口的用途；有元数据时仍按原顺序保留上一次栈记录并保存新栈。提前返回仅退出记录函数，调用者继续完成 RCU 或工作队列入队。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/generic.c)) |
+| 修复完整性 | 10 | 检查位于公共记录入口，覆盖已核对的 RCU、工作队列调用路径，以及元数据因容量限制而缺失的边界；每次调用都先检查再访问，重复记录不会绕过保护。保留原有非 slab 页面处理，与上游必要保护等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/common.c)) |
+| 回归安全性 | 10 | 有元数据对象的记录行为保持一致；无元数据对象仅跳过无法执行的记录，不改变回调、队列状态或引用获取。非 Generic KASAN 的空实现也不受影响，未发现本次修改引入的功能或兼容性缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/generic.c)) |
+| 并发与资源安全 | 10 | 新分支在元数据读写及栈保存之前返回，不获取锁、不分配资源，也不承担释放职责；调用者仍继续原有锁和中断恢复流程。有元数据路径保留原来的 GFP_NOWAIT 栈保存方式及生命周期约束。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/generic.c)) |
+
+补丁平均分：**10.0**，计算式：**(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0**。

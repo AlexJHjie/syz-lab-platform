@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并对照目标基线中的接收、回退及锁处理路径核查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的根因是阻塞接收等待后检测到 TCP 回退，却未更新 `ssock`，导致回退路径解引用空指针。候选补丁保存检测函数返回的实际 socket 后再跳转，与上游恢复相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/0a82e230c68860b7286dad8644d9d9f7cfd755d2.patch)) |
+| 语义正确性 | 10 | 条件内赋值与上游“先赋值、再判断”等效：函数只调用一次，赋值先于分支判断；返回空指针时继续接收循环，非空时通过对应 socket 接收，保留原有参数和返回值处理。([github.com](https://github.com/torvalds/linux/commit/0a82e230c68860b7286dad8644d9d9f7cfd755d2.patch)) |
+| 修复完整性 | 10 | 覆盖每次阻塞等待后的回退检查，包括多次唤醒后才发生回退的情况；入口处已有的回退保护继续有效。上游全部实质修改均得到等效实现，未遗漏其涉及的必要路径。([github.com](https://github.com/torvalds/linux/commit/0a82e230c68860b7286dad8644d9d9f7cfd755d2.patch)) |
+| 回归安全性 | 9 | 修改仅更新回退路径使用的局部指针，正常 MPTCP 接收、超时、信号、错误及清理分支保持原有行为；源码对照未发现新增回归。验证依据为静态审核及题述一次 PoV 重放，尚缺广泛运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/051143e1602d90ea71887d92363edd539d411de5/net/mptcp/protocol.c?x=1)) |
+| 并发与资源安全 | 9 | 等待函数返回前重新获取 socket 锁，候选补丁在持锁状态下取得回退指针，并沿既有路径释放锁后接收；未改变锁顺序、引用计数或释放逻辑，与上游资源处理等效。静态审核未发现新增竞态或生命周期问题，但未进行并发压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/051143e1602d90ea71887d92363edd539d411de5/include/net/sock.h?x=1)) |
+
+补丁平均分：**9.6**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

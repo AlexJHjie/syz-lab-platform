@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的匿名名称分配、复制和释放路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复的根因是匿名 shmem VMA 带有 `vm_file`，导致名称引用在销毁时未递减。候选补丁补入该类型判断，恢复名称引用的释放；结合目标版本的命名准入条件，其保护范围与上游无条件释放实质等效。([github.com](https://github.com/torvalds/linux/commit/a1193de562f54c7c9f60ca9f2db96e50a7608de1.patch)) |
+| 语义正确性 | 9 | 释放条件与目标版本允许设置名称的 VMA 类型一致；保留原有命名、改名、清除名称及返回值语义。空名称仍由 `anon_vma_name_put()` 安全处理，未发现合法输入行为变化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/mm/madvise.c)) |
+| 修复完整性 | 9 | 修改位于统一 VMA 释放入口所调用的辅助函数，覆盖解除映射、退出清理、合并时删除 VMA，以及 fork、拆分和复制映射失败后的回滚。匿名 shmem 的类型判断依赖固定的 `vm_ops`，其回调没有会在释放前改变类型的 `close` 操作，未发现上游已覆盖而候选遗漏的必要路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/mm/mmap.c)) |
+| 回归安全性 | 9 | 新增判断仅比较 `vm_ops` 指针，不解引用可能已经执行过 `fput()` 的文件对象；普通文件映射的处理保持原样，匿名映射和匿名 shmem 正确释放名称。已核对的正常路径未发现功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/mm/shmem.c)) |
+| 并发与资源安全 | 9 | 沿用现有 `kref` 引用管理和 VMA 生命周期：复制时取得名称引用，销毁或回滚时释放对应引用，最后一次递减释放内存。新增判断不要求额外持锁，也未引入分配、重复释放或文件对象访问，未发现新增竞态或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/include/linux/mm_inline.h?review=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,11 @@
+已读取上游提交说明和完整 diff。上游将挂载／重新挂载时的 MMP 写入与后台写入分开处理；正在核对目标版本的冻结锁顺序，判断候选补丁改用内部写锁是否具有等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对的是挂载／重新挂载时持有 `s_umount` 再获取普通写冻结锁导致的 lockdep 告警。候选改用内部写冻结锁；目标版本冻结流程本身按 `s_umount` → 内部写锁排序，因此消除了该锁序冲突，属于有效的不同实现。([github.com](https://github.com/torvalds/linux/commit/949f95ff39bf188e594e7ecd8e29b82eb108f5bf.patch)) |
+| 语义正确性 | 9 | 内部写锁允许后台文件系统操作使用。MMP 写入直接提交并同步等待块 I/O，不新增脏页或脏 inode；将阻断时机移至内部写冻结阶段符合该接口契约，校验和、写入顺序及错误返回均得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1dc3731daf1f/include/linux/fs.h)) |
+| 修复完整性 | 9 | 已核对挂载、只读转读写重新挂载、后台周期更新及退出时写入 CLEAN 标记。共同写入函数中的替换覆盖全部调用；启动失败、写入失败和线程创建失败的清理路径仍有效，未发现上游必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1dc3731daf1f/fs/ext4/super.c)) |
+| 回归安全性 | 9 | 后台 MMP 写入可在冻结早期继续，但冻结流程会在调用文件系统冻结回调前阻断并等待内部写入完成，完整冻结期间仍禁止写入。冻结失败会释放对应锁；重新挂载也会拒绝已进入冻结状态的文件系统，未发现新增功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1dc3731daf1f/fs/super.c)) |
+| 并发与资源安全 | 9 | 新锁对使用同一冻结级别，成功及 I/O 失败均在返回前释放，并覆盖整个同步 I/O 等待过程。缓冲区锁、提交引用和完成回调的引用释放保持配对；线程停止后释放 MMP 缓冲区的生命周期未受破坏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1dc3731daf1f/include/linux/fs.h)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

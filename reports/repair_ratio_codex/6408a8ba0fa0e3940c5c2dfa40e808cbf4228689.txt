@@ -1,0 +1,13 @@
+我会读取上游提交的完整 diff，并核对目标版本中的唤醒回调、锁定方式及相关调用路径，再据此评分。
+
+上游修复要求所有相关锁路径都在关闭中断后取锁。候选补丁只处理了关闭文件时的唤醒路径；目标版本中的缺页入队与退出、事件等待、fork 事件收尾、主动唤醒和 fdinfo 读取仍使用原来的锁定方式。我正在核对这些遗漏路径的锁依赖及候选修改是否引入回归。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 2 | 上游要求相关等待队列锁的所有取锁路径均关闭中断，以消除经 AIO 锁依赖形成的中断死锁条件。候选仅修复 release 路径，其他路径仍可在中断开启时持有同一锁，安全不变量未恢复。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+| 语义正确性 | 8 | 修改处与上游对应修复一致，关中断与开中断成对；保留 released 状态发布、VMA 清理、两类缺页队列唤醒、事件通知及引用释放的原有顺序，未发现该局部修改破坏返回值或唤醒契约。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+| 修复完整性 | 2 | 遗漏上游保护的缺页入队与退出清理、事件等待循环、fork 事件解析后的成功／失败／中止收尾、主动唤醒及 fdinfo 遍历。目标版本这些路径没有其他等效的中断保护，单次 PoV 通过不能覆盖这些遗漏。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+| 回归安全性 | 8 | 新增的关中断区间与上游一致，内部唤醒回调及嵌套等待队列操作与该上下文兼容，未发现新增功能错误或资源管理回归；残留漏洞计入根因、完整性和并发指标。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172.patch)) |
+| 并发与资源安全 | 2 | read 路径仍持有 fd_wqh 锁等待 fault_pending_wqh 或 event_wqh 锁，而遗漏路径可在中断开启时持有后两者，因此上游指出的中断参与锁依赖环仍有成立条件，可能导致死锁和系统失去进展；未发现候选新增 UAF、重复释放或泄漏。([github.com](https://github.com/torvalds/linux/commit/cbcfa130a911c613a1d9d921af2eea171c414172)) |
+
+补丁平均分：**4.4 / 10**。计算式：**(2 + 8 + 2 + 8 + 2) ÷ 5 = 4.4**。

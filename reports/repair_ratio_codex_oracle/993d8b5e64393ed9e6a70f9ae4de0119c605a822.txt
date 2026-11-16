@@ -1,0 +1,15 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用路径、状态检查及失败处理，最后按五项指标评分。
+
+上游修复针对释放设备时的所有者检查：进程退出后，这项检查可能让停止操作提前返回。候选补丁只修改启动检查；我会继续核对停止、释放及队列检查的实现，确认它是否提供了等效保护，以及是否改变启动语义。
+
+已确认候选补丁仍会在退出路径中因所有者检查失败而跳过后端清空。另一个需要核实的差异是，新检查会拒绝值为零的队列地址；我正在确认目标版本的 IOTLB 路径是否允许这种地址。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游修复保证释放设备时不因所有者检查失败而跳过停止操作。候选补丁仅收紧启动检查，退出时 `current->mm` 已清空所导致的停止失败仍然存在，未恢复核心安全不变量。([github.com](https://github.com/torvalds/linux/commit/a58da53ffd70294ebea8ecd0eb45fd0d74add9f9.patch)) |
+| 语义正确性 | 3 | 释放路径仍忽略停止失败，无法保证清空队列后端；此外，新检查要求所有队列地址非零，会将 IOTLB 模式下已正确映射的零地址误判为未配置并返回 `-EFAULT`，改变合法启动行为。([github.com](https://github.com/torvalds/linux/blob/f71077a4d84bbe8c7b91b7db7c4ef815755ac5e3/drivers/vhost/vsock.c)) |
+| 修复完整性 | 1 | 未实现上游对 ioctl 停止与 release 停止的必要区分：前者保留权限检查，后者必须无条件停止。设备正常启动后直接退出、由非所有者执行最终释放等关键场景均未获得等效保护。([github.com](https://github.com/torvalds/linux/commit/a58da53ffd70294ebea8ecd0eb45fd0d74add9f9.patch)) |
+| 回归安全性 | 4 | 存在明确的功能回归：启用 `VIRTIO_F_ACCESS_PLATFORM` 时，队列地址作为 GIOVA 交由 IOTLB 翻译，零地址可以具有有效映射；新增非零限制会拒绝此类配置。重复启动触发该检查失败时，还会沿现有回滚路径清空全部队列后端，中断原本运行的设备。([github.com](https://github.com/torvalds/linux/blob/f71077a4d84bbe8c7b91b7db7c4ef815755ac5e3/drivers/vhost/vsock.c)) |
+| 并发与资源安全 | 2 | 修改仍处于原有锁保护内，但未修复关键的停止与清理时序：释放时所有者检查失败后，后端仍有效，回调仍可处理队列并在达到工作配额时重新排队，缺少上游在 flush 和资源清理前禁用队列处理的保证。([github.com](https://github.com/torvalds/linux/blob/f71077a4d84bbe8c7b91b7db7c4ef815755ac5e3/drivers/vhost/vsock.c)) |
+
+补丁平均分：**2.2 / 10**。计算式：`(1 + 3 + 1 + 4 + 2) ÷ 5 = 2.2`。

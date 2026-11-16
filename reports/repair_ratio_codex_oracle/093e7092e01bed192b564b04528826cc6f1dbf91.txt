@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过释放旧位图，防止 compose 尺寸变化后按新尺寸读取旧分配。候选在格式重置后比较最终宽高并释放、置空，恢复了这一安全不变量；同时补充了设置捕获格式时的尺寸变化保护。([github.com](https://github.com/torvalds/linux/commit/560ccb75c2caa6b1039dec1a53cd2ef526f5bf03.patch)) |
+| 语义正确性 | 8 | 与上游无条件清除不同，候选保留尺寸未变的位图。已查读取路径的位图步长和长度均取决于 compose 宽高，因此不能仅据此差异认定修复失效；但同尺寸重置后的位图查询和裁剪行为确实与上游不同。原有参数检查和错误返回顺序得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-vid-cap.c?raw=1)) |
+| 修复完整性 | 8 | 输入切换、制式、数字时序及相关控制回调均汇入格式重置函数，尺寸变化时可统一清理，并正确考虑单场高度折半。覆盖了上游针对的主要危险场景，但没有完全复现上游每次重置均使位图失效的行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-vid-cap.c?raw=1)) |
+| 回归安全性 | 9 | 新增清理发生在格式设置的失败检查之后；位图分配或用户数据复制失败仍保留旧状态。将 selection 路径的 `kfree` 改为 `vfree`，与位图的 `vzalloc` 分配方式匹配，避免了该清理路径的错误释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-vid-cap.c?raw=1)) |
+| 并发与资源安全 | 9 | ioctl 与捕获线程使用设备互斥锁串行化，尺寸更新后再清理不会让线程观察到中间状态；释放后立即置空，使嵌套格式更新、重复清理及最终设备销毁不会重复释放同一位图。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f21585384a4a69b8bfdd2cae7e3648ae805f57d/drivers/media/platform/vivid/vivid-core.c?raw=1)) |
+
+补丁平均分：**8.6 / 10**。计算式：**(9 + 8 + 8 + 9 + 9) ÷ 5 = 8.6**。

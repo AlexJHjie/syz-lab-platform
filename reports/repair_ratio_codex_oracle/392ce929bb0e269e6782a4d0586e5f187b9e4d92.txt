@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的事件分发、报文解析和资源处理路径。
+
+已读取上游完整补丁：它检查当前广播数据的边界，并在剩余空间不足以容纳下一条报告头时停止解析。候选补丁改为每轮解析前校验剩余长度，还检查了 RSSI 字节并扩展到扩展广播事件。我正在核对消耗 skb 数据后是否影响后续回调和释放。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对报告长度和下一条报告指针缺少边界验证导致的越界读取。候选补丁在每轮读取前检查完整报告头、数据及传统广播末尾的 RSSI，随后才推进解析位置，实现了等效且更严格的边界保护。([github.com](https://github.com/torvalds/linux/commit/3a56ef719f0b9682afb8a86d64b2399e36faa4e6.patch)) |
+| 语义正确性 | 9 | 两种报告的长度计算均符合目标版本结构布局：传统广播额外计入 RSSI，扩展广播的 RSSI 已包含在固定头中。保留传统广播长度上限、事件类型转换及报告处理顺序；合法的零长度数据和恰好占满剩余空间的报告仍可处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/119c85055d867b9588263bca59794c872ef2a30e/include/net/bluetooth/hci.h?download=1)) |
+| 修复完整性 | 9 | 覆盖上游保护的当前数据边界及后续报告头边界，并补充空载荷、首条报告头截断、RSSI 缺失和扩展广播截断检查。同一事件包含多条报告时逐条重新校验；完整但超长的传统报告仍被跳过，后续完整报告可以继续处理。未发现本次修复范围内的必要路径遗漏。([github.com](https://github.com/torvalds/linux/commit/3a56ef719f0b9682afb8a86d64b2399e36faa4e6.patch)) |
+| 回归安全性 | 9 | 合法报告仍按原顺序进入既有处理逻辑，重复广播、待合并广播和扫描响应的状态处理保持一致。事件入口为需要报文的完成回调保存原始 skb 副本，因此候选补丁推进当前 skb 不会改变该回调收到的报文。新增截断退出未发现正常功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/119c85055d867b9588263bca59794c872ef2a30e/net/bluetooth/hci_event.c?download=1)) |
+| 并发与资源安全 | 9 | 报告处理继续受原有设备锁保护，新增循环退出均经过解锁，空载荷返回发生在加锁前。长度检查先于读取和 skb 推进；未新增分配、引用转移或释放操作，最终仍由事件入口释放 skb，缓存广播数据采用复制保存。未发现新增竞态、悬空引用或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/119c85055d867b9588263bca59794c872ef2a30e/net/bluetooth/hci_event.c?download=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

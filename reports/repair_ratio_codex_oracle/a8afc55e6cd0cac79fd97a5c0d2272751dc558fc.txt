@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的作业取消、队列停止及资源释放路径，再评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 删除全局工作队列刷新，消除了触发原报告的操作，但遗漏上游新增的延迟工作同步取消，未恢复“清理、释放前相关回调必须停止”的安全不变量。([github.com](https://github.com/torvalds/linux/commit/52117be68b82ee05c96da0a7beec319906ccf6cc.patch)) |
+| 语义正确性 | 4 | 框架取消作业会等待事务运行标志清除，但工作回调清除该标志、唤醒等待者之后仍会访问上下文并尝试调度。候选补丁未等待这段尾部执行结束，停止操作的完成时序不正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2ff0ff2c23f1bacd35073bf50e6c18298a8d530/drivers/media/v4l2-core/v4l2-mem2mem.c)) |
+| 修复完整性 | 3 | 普通停止路径已有作业中止和等待机制，因此不能断言所有停止操作都会与缓冲区处理冲突；但停止及关闭路径均缺少上游提供的回调结束同步，尤其未覆盖事务刚完成、回调尚未返回的窗口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2ff0ff2c23f1bacd35073bf50e6c18298a8d530/drivers/media/v4l2-core/v4l2-mem2mem.c)) |
+| 回归安全性 | 2 | 原全局刷新虽不合适，仍能等待已执行的工作结束。直接删除且不替换，使正常关闭可以越过尚在运行的回调尾部并释放上下文，引入实际的生命周期回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2ff0ff2c23f1bacd35073bf50e6c18298a8d530/drivers/media/platform/vim2m.c)) |
+| 并发与资源安全 | 2 | 存在可由源码确认的 UAF 时序：工作回调清除运行标志并唤醒关闭线程；关闭线程完成队列清理并释放上下文；工作回调随后继续调度并读取已释放的上下文。现有自旋锁和作业等待均不能保证回调整体退出。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2ff0ff2c23f1bacd35073bf50e6c18298a8d530/drivers/media/v4l2-core/v4l2-mem2mem.c)) |
+
+补丁平均分：**2.8 / 10**。计算式：**(3 + 4 + 3 + 2 + 2) ÷ 5 = 2.8**。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用路径、状态转换及资源生命周期，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 在锁内检查 `LLCP_BOUND`，能阻止未绑定及首次绑定失败后的数据报发送。但状态不能等价证明 `local` 有效：已绑定套接字的 `connect()` 在 SAP 分配或后续分配失败时，可清空 `local` 而保留 `LLCP_BOUND`。候选仍依赖发送辅助函数在锁外检查指针，未完整恢复上游的锁内有效性检查。([github.com](https://github.com/torvalds/linux/commit/dded08927ca3c31a5c37f8e7f95fe98770475dd4.patch)) |
+| 语义正确性 | 5 | 将上游的“缺少 `local` 返回 `-ENODEV`”改成“数据报非绑定态返回 `-ENOTCONN`”，改变了错误语义；目标基线也允许数据报使用 `connect()`，候选会拒绝有效 `local` 下连接中或已连接的数据报发送，而上游保留该行为。([github.com](https://github.com/torvalds/linux/commit/dded08927ca3c31a5c37f8e7f95fe98770475dd4.patch)) |
+| 修复完整性 | 5 | 覆盖常见的绑定失败场景，但遗漏状态与资源有效性脱节的连接失败回滚场景；检查仅置于数据报分支，也未实现上游在两种发送分支之前统一拒绝无 `local` 对象的保护。辅助函数的锁外空指针检查不能视为等效覆盖。([github.com](https://github.com/torvalds/linux/commit/dded08927ca3c31a5c37f8e7f95fe98770475dd4.patch)) |
+| 回归安全性 | 5 | 成功绑定后的常规数据报发送得以保留，但新增的状态限制会使原先可发送 UI 帧的已连接数据报返回错误，构成功能回归；未发现新增分配、引用计数操作或清理操作所导致的独立资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e978e49ccf9bcf49ca0f2ccdaeffe/net/nfc/llcp_sock.c?x=1)) |
+| 并发与资源安全 | 6 | 新增检查的加锁、解锁配对正确，但验证的是状态，而非随后使用的资源指针。连接失败可留下“绑定态、空 `local`”，候选仍让此类对象进入锁外检查及发送路径，未建立上游要求的资源有效性检查；这是保护缺口，不能仅凭现有证据断言所有此类交错都会导致 UAF。([github.com](https://github.com/torvalds/linux/commit/dded08927ca3c31a5c37f8e7f95fe98770475dd4.patch)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(6 + 5 + 5 + 5 + 6) ÷ 5 = 5.4`。

@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的控制传输路径及零长度请求行为，再给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过清除零长度请求的方向位，使其选择 OUT 管道；候选补丁直接按“方向为 IN 且长度非零”选择管道，与目标版本 USB 核心的方向判定一致，消除了触发告警的方向不匹配，属于等效根因修复。([github.com](https://github.com/torvalds/linux/commit/94d25e9128988c6a1fc9070f6e98215a95795bd8.patch)) |
+| 语义正确性 | 9 | 候选保留了请求报文中的原始方向位，但这不等于仍存在方向错误：目标版本 usbfs 控制请求也保留该字段，并以相同条件选择管道。非零长度请求的 IN/OUT 行为、数据复制和返回值保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/core/devio.c)) |
+| 修复完整性 | 9 | 覆盖零长度 IN、零长度 OUT 及非零长度双向请求；长度上限、分配失败、用户复制失败及传输失败的处理均保留。每次调用独立计算方向，无跨调用状态，也没有遗漏上游涉及的额外回滚或清理路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/class/usbtmc.c)) |
+| 回归安全性 | 9 | 修改仅改变原先错误选择 IN 管道的零长度请求。已核对的 EHCI 路径按零长度生成 IN 状态阶段，不依赖清除报文方向位；结合 usbfs 的同类实现，未发现实质性功能回归。现有证据仍不等于完成全部控制器和实体设备验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/host/ehci-q.c?x=1)) |
+| 并发与资源安全 | 9 | 方向计算使用已复制到内核栈的请求，不新增共享状态；原有互斥锁、断开检查及设备引用生命周期保持完整。同步传输完成或超时取消后再释放缓冲区，零长度路径保持空缓冲区，未发现新增竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/drivers/usb/class/usbtmc.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

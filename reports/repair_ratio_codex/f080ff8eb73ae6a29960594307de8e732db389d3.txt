@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用链、状态变化及清理路径，最后按五项指标评分。
+
+上游修复还保护了 remount 时的 checkpoint、discard 和 discard_unit 状态；候选补丁只在 extent tree 清理处增加判空。目标基线中的普通缓存查询和更新已有判空保护，我会继续核对配置状态遗漏造成的实际影响，避免将其误判为其他空指针漏洞。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 判空能消除所报告清理路径的空指针访问，但 remount 仍会临时启用 READ_EXTENT_CACHE，未消除上游指出的配置重置与并发文件操作之间的竞态，也未恢复相关配置在 remount 默认初始化期间保持稳定的不变量。([github.com](https://github.com/torvalds/linux/commit/458c15dfbce62c35fefd9ca637b20a051309c9f1.patch)) |
+| 语义正确性 | 4 | 局部无树时直接返回是合理的，但未实现上游的配置保留语义。例如，原以 noextent_cache 挂载后，remount 未重述该选项仍可能错误返回 EINVAL；原禁用 checkpoint 或 discard 的配置也可能被默认重置，触发非预期的功能切换。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d635f6cc934bcd467c5d67148ece74632fd96abf/fs/f2fs/super.c)) |
+| 修复完整性 | 3 | 仅覆盖 extent tree 清理入口，遗漏上游对 DISABLE_CHECKPOINT、DISCARD 和 discard_unit 的保护。remount 解析失败后的配置恢复仍不能撤销并发操作已经观察到的临时状态；普通查询、更新虽已有判空，也不能替代这些状态保护。([github.com](https://github.com/torvalds/linux/commit/458c15dfbce62c35fefd9ca637b20a051309c9f1.patch)) |
+| 回归安全性 | 8 | 新增判断对已有树的正常清理、最大 extent 失效及脏标记流程均无改变；无树时返回符合现有查询和更新路径的处理方式。未发现此判断本身引入新的功能错误，主要问题是未解决上游已修复的行为缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d635f6cc934bcd467c5d67148ece74632fd96abf/fs/f2fs/extent_cache.c)) |
+| 并发与资源安全 | 6 | 避免了对空树加锁，保留原有树锁及节点释放流程；活跃 inode 的树生命周期也不支持仅凭该判空推断新增 UAF。但补丁未阻止 remount 向并发路径暴露临时配置，配置状态与对象初始化条件之间的并发一致性仍未恢复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d635f6cc934bcd467c5d67148ece74632fd96abf/fs/f2fs/extent_cache.c)) |
+
+补丁平均分：**5.0 / 10**。计算式：**(4 + 4 + 3 + 8 + 6) ÷ 5 = 5.0**。

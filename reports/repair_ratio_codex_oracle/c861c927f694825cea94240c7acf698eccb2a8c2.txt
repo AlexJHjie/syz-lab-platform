@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并核对目标版本中的调用链、状态变化和资源释放路径，再逐项评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 将提交释放的条件改为“准备阶段已取得释放资源”，可消除上游所述的同一事务内 DAT 条目被重新初始化后、误用空缓冲区指针的问题。但未识别和处置重复使用虚拟块号造成的元数据不一致，缺少上游修复要求的错误隔离。([github.com](https://github.com/torvalds/linux/commit/f0a0ccda18d6fd826d7c7e7ad48a6ed61c20f8b4.patch)) |
+| 语义正确性 | 5 | 正常情况下，按准备结果选择提交或取消具有合理性；但异常情况下直接提交条目并继续执行，遗漏 `nilfs_error()`，不会设置文件系统错误标志，也不会按挂载策略转为只读或触发 panic，与上游规定的可观察行为存在实质差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/440b7895c990a63869a9d55e5c2502dd501a124e/fs/nilfs2/super.c)) |
+| 修复完整性 | 4 | 覆盖了准备与提交之间状态变化导致的直接崩溃，也改善了取消路径的资源释放判断；但 B 树逐层准备、逐层提交时，下层分配可改变上层引用的同一 DAT 条目。候选补丁在此场景中静默跳过释放，调用者仍继续提交，未提供与上游等效的损坏报告和保护措施。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/440b7895c990a63869a9d55e5c2502dd501a124e/fs/nilfs2/btree.c)) |
+| 回归安全性 | 6 | 对状态未变化的合法请求，释放与保留条目的主要行为保持一致。已确认的行为退化是：遇到上游明确要求报告的元数据损坏时继续运行；进一步扩大损坏属于合理风险，不能将其视为已证实发生的数据破坏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/440b7895c990a63869a9d55e5c2502dd501a124e/fs/nilfs2/dat.c)) |
+| 并发与资源安全 | 8 | 两个缓冲区在准备成功时成对取得，因此以 `pr_desc_bh` 判断资源是否就绪有源码依据，不能仅因未单独检查 bitmap 指针而认定缺陷。取消路径按实际持有资源释放，现有位图锁和引用释放机制得到保留，未发现新增死锁、UAF 或重复释放；跨操作的损坏隔离不足已在其他指标扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/440b7895c990a63869a9d55e5c2502dd501a124e/fs/nilfs2/alloc.c)) |
+
+补丁平均分：**5.8 / 10**。计算式：**(6 + 5 + 4 + 6 + 8) ÷ 5 = 5.8**。

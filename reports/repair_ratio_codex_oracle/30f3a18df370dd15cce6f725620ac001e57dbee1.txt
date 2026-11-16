@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整差异，并检查目标版本中的调用路径、引用计数及失败清理逻辑，再逐项评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游修复恢复相同的引用所有权：创建过程中发现已有节点时，先取得引用再返回，消除“返回节点却未增加引用，后续释放触发引用计数断言”的根因。([github.com](https://github.com/torvalds/linux/commit/a9dc087fd3c484fd1ed18c5efb290efaaf44ce03.patch)) |
+| 语义正确性 | 10 | 新增引用与正常查找命中路径的契约一致；等待初始化后成功返回的引用由调用者释放，错误返回则通过既有错误分支释放，返回值及初始化状态转换保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/97ee9d1c16963375eefdf964c429897d27e28956/fs/hfs/bnode.c)) |
+| 修复完整性 | 10 | 完整实现上游唯一实质修改，覆盖首次查找未命中、创建时再次查找命中的竞争窗口；已有节点处于初始化中、已完成或错误状态时均先获得引用，重复获取也各自配对释放，未发现上游已保护而候选遗漏的场景。([github.com](https://github.com/torvalds/linux/commit/a9dc087fd3c484fd1ed18c5efb290efaaf44ce03.patch)) |
+| 回归安全性 | 9 | 引用增加仅作用于复用已有节点的分支，新节点分配及页读取流程保持原有行为；核查分配、写回和关闭路径，未发现新增功能错误或引用泄漏。结论有源码依据，但单次 PoV 不能替代完整运行时回归验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/97ee9d1c16963375eefdf964c429897d27e28956/fs/hfs/bnode.c)) |
+| 并发与资源安全 | 9 | 在持有 `hash_lock` 时增加原子引用，随后解锁并等待初始化，与最终减引用、删除摘链所用锁形成正确配合，保护等待及后续使用期间的生命周期；未新增睡眠持锁或锁顺序问题。并发压力运行结果未提供。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/97ee9d1c16963375eefdf964c429897d27e28956/fs/hfs/bnode.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

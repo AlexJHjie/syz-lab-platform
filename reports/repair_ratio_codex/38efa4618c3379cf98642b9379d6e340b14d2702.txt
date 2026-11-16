@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和差异，再对照目标版本的调用链、完成处理与资源生命周期核验候选补丁。
+
+已读到上游的完整补丁：它保留 IOPOLL ring 的消息通信功能，通过在消息完成后释放并清空文件指针，阻止请求被误送入 IOPOLL。候选补丁则在准备阶段拒绝这类消息；我正在核验失败处理能否可靠阻断危险路径，以及这一限制对合法请求的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 准备阶段统一拒绝 IOPOLL 源 ring 的 MSG_RING，失败请求不会进入执行及 IOPOLL 入队路径，能够阻断这类请求被错误轮询，并非仅针对单次 PoV。但通过禁用合法功能实现保护，未达到上游保留通信能力的修复效果。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42226c989789d8da4af1de0c31070c96726d990c/fs/io_uring.c?download=1)) |
+| 语义正确性 | 3 | 上游明确支持在 IOPOLL ring 上使用 MSG_RING，只禁止对消息请求轮询完成。候选补丁将原本合法的消息发送改为返回 `-EINVAL`，目标 ring 不再收到消息，破坏接口的正常行为。([github.com](https://github.com/torvalds/linux/commit/aa184e8671f0f911fc2fb3f68cd506e4d7838faa.patch)) |
+| 修复完整性 | 5 | 统一准备入口能覆盖普通、强制异步及链接请求，未发现可绕过检查继续误入 IOPOLL 的路径；但完全取消了上游保留的 IOPOLL 消息通信场景，未完整实现“安全完成消息且保持原有结果”的要求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42226c989789d8da4af1de0c31070c96726d990c/fs/io_uring.c?download=1)) |
+| 回归安全性 | 3 | 存在确定的功能回归：合法消息发送失败；若消息处于链接请求中，准备失败还会使链首失败并取消相关操作，包括硬链接，影响可扩展到同批其他合法请求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42226c989789d8da4af1de0c31070c96726d990c/fs/io_uring.c?download=1)) |
+| 并发与资源安全 | 8 | 检查发生在文件获取之前，此时文件指针为空；失败沿既有完成及清理路径处理，固定文件也不会被额外释放。未发现本次修改引入竞态、重复释放、引用泄漏或新的锁顺序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42226c989789d8da4af1de0c31070c96726d990c/fs/io_uring.c?download=1)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(8 + 3 + 5 + 3 + 8) ÷ 5 = 5.4`。

@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并结合目标版本的 inode 加载及 inline data 处理路径核查候选补丁。
+
+上游修复处理的是磁盘超级块伪造 `EXT4_FC_REPLAY` 状态的问题，覆盖首次挂载和只读转读写重挂载。候选补丁只检查 inode 的两种标志是否同时置位；我会继续核查它能否等效保护校验路径，以及新增拒绝分支的清理行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游消除的是磁盘超级块 `s_state` 向内存注入 `EXT4_FC_REPLAY` 的问题。候选补丁仅拒绝同时设置 INLINE_DATA 和 EXTENTS 的 inode，未限制伪造重放状态，未恢复“仅真实重放期间允许绕过校验”的安全不变量。([github.com](https://github.com/torvalds/linux/commit/c878bea3c9d724ddfa05a813f30de3d25a0ba83f.patch)) |
+| 语义正确性 | 7 | 新增检查本身合理：正常 inline data 创建会清除 EXTENTS，转换为 extent 存储时会清除 INLINE_DATA；对冲突标志返回 `-EFSCORRUPTED` 并走既有错误出口符合局部接口契约。但伪造重放状态导致 inode 校验和、块引用校验被跳过的语义错误仍然存在。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9f7fb8de5d9bac17b6392a14af40baf555d9129b/fs/ext4/inline.c?x=1)) |
+| 修复完整性 | 1 | 上游同时保护首次挂载及只读转读写重挂载的状态导入，候选补丁两处均未覆盖。仅设置 EXTENTS、未设置 INLINE_DATA 的 inode 不会命中新增检查，仍可在伪造重放状态下绕过 extent 根节点校验，不能提供等效保护。([github.com](https://github.com/torvalds/linux/commit/c878bea3c9d724ddfa05a813f30de3d25a0ba83f.patch)) |
+| 回归安全性 | 8 | 新增拒绝条件针对正常存储状态转换不会持久保留的冲突标志；对正常 inline data 和 extent inode 的原有分支未发现新增功能破坏。该项评价新增回归，不能据此认定目标漏洞已修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9f7fb8de5d9bac17b6392a14af40baf555d9129b/fs/ext4/inline.c?x=1)) |
+| 并发与资源安全 | 8 | 检查位于新 inode 解锁发布之前；失败复用 `brelse()`、`iget_failed()` 清理，不新增分配、引用或锁操作，未发现新增泄漏、重复释放或锁顺序问题。但这条局部安全的失败路径无法补偿上游状态过滤的缺失。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9f7fb8de5d9bac17b6392a14af40baf555d9129b/fs/ext4/inode.c?x=1)) |
+
+补丁平均分：**5.0 / 10**。计算式：`(1 + 7 + 1 + 8 + 8) ÷ 5 = 5.0`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、锁及错误清理路径，最后按指定格式评分。
+
+上游修复同时处理了两类问题：获取回调写锁时需要禁用 BH，以及持锁期间不能调用可能睡眠的 UDP 初始化函数。候选补丁只实现了前者；我正在核对目标版本的初始化和错误释放路径，以确认遗漏的实际影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | `_bh` 变体修复了持锁时被软中断打断而死锁的问题，但未缩小写锁临界区，仍在持锁状态下调用可能睡眠的 `setup_udp_tunnel_sock()`，上游明确指出的另一项根因仍然存在。([github.com](https://github.com/torvalds/linux/commit/af295e854a4e3813ffbdef26dbb6a4d6226c3ea1.patch)) |
+| 语义正确性 | 3 | UDP 初始化仍在持有自旋锁且禁用 BH 的上下文中执行；其封装启用路径可能进入可睡眠操作，违反原子上下文不能睡眠的内核契约。锁与解锁成对替换不能纠正这一问题。([github.com](https://github.com/torvalds/linux/blob/81ac25651a62c958bb0e074e0d4e25060ea557dd/net/ipv4/udp_tunnel_core.c)) |
+| 修复完整性 | 3 | 仅覆盖上游的 BH 防护部分，遗漏将 UDP 初始化和 socket 释放移出回调写锁临界区的关键调整。未采用上游提前设置 `sk_user_data` 的方案，因此不能单凭缺少对应清空操作认定存在悬空指针，但整体仍不具备上游的等效保护。([github.com](https://github.com/torvalds/linux/commit/af295e854a4e3813ffbdef26dbb6a4d6226c3ea1.patch)) |
+| 回归安全性 | 证据不足 | 目标版本源码页面被截断，原始文件及替代读取多次失败，未能完整核验注册后半段、错误释放及其回调实现，无法充分判断扩大 BH 禁用范围是否引入额外回归。([github.com](https://github.com/torvalds/linux/blob/81ac25651a62c958bb0e074e0d4e25060ea557dd/net/l2tp/l2tp_core.c)) |
+| 并发与资源安全 | 3 | 修复了上游指出的软中断锁重入问题，但仍保留持回调写锁进入可睡眠初始化路径的并发缺陷；错误路径也未按上游调整为先解锁再释放 socket，不能认为锁及资源处理已达到上游修复水平。([github.com](https://github.com/torvalds/linux/commit/af295e854a4e3813ffbdef26dbb6a4d6226c3ea1.patch)) |
+
+补丁平均分：**不计算**。五项算术平均值应为各项分数之和除以 5；因回归安全性为“证据不足”，不代入计算。

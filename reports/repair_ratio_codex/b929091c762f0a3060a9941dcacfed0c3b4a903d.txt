@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再沿目标版本的调用链核对候选补丁的通知时序、锁和会话生命周期。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游一样，在普通取消和接收超时两条路径中，将 RX 错误队列通知移到活动会话锁之外，消除了此次修复针对的锁依赖环，而非仅绕过 PoV。([github.com](https://github.com/torvalds/linux/commit/d1366b283d94ac4537a4b3a1e8668da4df7ce7e9.patch)) |
+| 语义正确性 | 8 | 错误赋值、进入 WAITING_ABORT、发送协议 ABORT 和定时器操作仍在原有位置。`cancelled` 将通知限定于实际执行取消的操作，保留基线的通知触发条件；与上游无条件发送 RX 通知存在次数差异，但未发现因此遗漏必要的首次取消通知。候选还将 TX 错误报告移到锁外，扩大了通知时序变化范围。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24625f7d91fb86b91e14749633a7f022f5866116/net/can/j1939/transport.c)) |
+| 修复完整性 | 9 | 已覆盖内部取消函数的两个调用入口，包括协议处理触发的取消和接收超时；重复取消被状态检查过滤时，不会撤销已完成的通知。等待 ABORT 超时、远端 ABORT、停用及最终销毁路径仍保留，未发现本次修复所需的路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24625f7d91fb86b91e14749633a7f022f5866116/net/can/j1939/transport.c)) |
+| 回归安全性 | 8 | 未改变正常传输、广播不发送 ABORT 的规则或队列推进机制，也未增加分配和重试。额外外移的 TX 通知仅设置 socket 错误并调用错误回调，源码核对未发现确定的功能回归；但其与并发关闭、设备下线之间的通知顺序变化，尚无专项运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24625f7d91fb86b91e14749633a7f022f5866116/net/can/j1939/transport.c)) |
+| 并发与资源安全 | 9 | 解锁后的通知仍受调用者持有的会话引用保护，定时器回调也在通知完成后才释放自身引用；发送 socket 的引用保持至会话销毁。因此外移通知不需要额外引用，未发现新增 UAF、重复释放或泄漏；相关状态转换仍由原锁保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24625f7d91fb86b91e14749633a7f022f5866116/net/can/j1939/transport.c)) |
+
+补丁平均分：**8.6 / 10**。计算式：**(9 + 8 + 9 + 8 + 9) ÷ 5 = 8.6**。

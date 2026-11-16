@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本中的相关调用与资源生命周期，再逐项评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 根因是无 SQ 数组模式下仍解引用 `sq_array`。上游通过停止遍历避免访问；候选通过直接计算 SQE 索引彻底避开该数组，同样恢复“仅在数组存在时访问”的安全不变量。([github.com](https://github.com/torvalds/linux/commit/32f5dea040ee6e3cc30ac52d23f1674fd5110d03.patch)) |
+| 语义正确性 | 9 | 直接索引方式与目标版本实际提交路径一致，并保留 SQE128 的索引倍增处理。相比上游跳过 SQE 明细，候选继续输出有效明细，属于合理的诊断行为扩展，未发现接口或状态语义错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/io_uring/io_uring.c)) |
+| 修复完整性 | 9 | 覆盖上游修复涉及的整个遍历入口；空队列、环形回绕、异常头尾差值及 SQE128 均受到原有遍历上限、掩码和步长约束。普通数组模式仍保留索引校验；初始化失败不会发布可供该回调读取的未完成对象，无需新增回滚处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/io_uring/fdinfo.c)) |
+| 回归安全性 | 9 | 普通数组模式行为保持一致；无数组模式读取的是仍正常分配或映射的 SQE 区域，遍历有界，非法 opcode 也有安全的名称查询处理。未发现新增越界或功能回归，但现有 PoV 不构成全面运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/io_uring/io_uring.c)) |
+| 并发与资源安全 | 9 | 调用者在回调期间持有文件引用，维持上下文及 SQE 内存生命周期；新增分支不修改队列状态、不分配资源，也不改变锁顺序。并发提交时仍符合原有允许诊断快照不精确的约定，未发现新增 UAF、泄漏或死锁路径。([github.com](https://github.com/torvalds/linux/blob/99d99825fc075fd24b60cc9cf0fb1e20b9c16b0f/fs/proc/fd.c)) |
+
+补丁平均分：**9.2 / 10**。计算式：`(10 + 9 + 9 + 9 + 9) ÷ 5 = 9.2`。

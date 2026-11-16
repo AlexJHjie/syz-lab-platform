@@ -1,0 +1,11 @@
+我会读取上游提交说明和完整 diff，并核对目标基线中的调用路径、回调及锁保护，之后按要求给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过将组播链表两处读取改为 `rtnl_dereference()`，认可已有 RTNL 保护；候选补丁则在缺少 RCU 保护的指定接口分支补齐读侧临界区，覆盖链表头及后继指针读取，同样消除 RCU 使用契约违例，属于等效修复。([github.com](https://github.com/torvalds/linux/commit/4e43e64d0f1332fcc503babad4dc31aead7131ca.patch)) |
+| 语义正确性 | 9 | 新增临界区包围完整调用，返回后先解锁再处理结果；保留返回值、消息内容、分页游标及正返回值归零逻辑。设备和 IPv6 设备指针在进入临界区前已有 RTNL 保护，锁的起点不存在生命周期缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/ipv6/addrconf.c)) |
+| 修复完整性 | 9 | 已核对两个调用点：指定接口分支新增 RCU 保护，全接口遍历分支原本已有保护。空链表、分页续传和消息空间不足均经函数返回后统一解锁，目标网络命名空间的释放仍在临界区外；未发现上游涉及场景的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/ipv6/addrconf.c)) |
+| 回归安全性 | 9 | 指定接口的单播、组播和任播调用均新增 RCU 保护，但相同回调原本就在全接口遍历的 RCU 临界区内执行，未发现新增睡眠冲突或功能变化。增加少量锁操作，未发现实质性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/ipv6/addrconf.c)) |
+| 并发与资源安全 | 9 | dump 回调执行期间持有 RTNL，候选补丁保留该保护并补充 RCU；组播节点采用 RCU 延迟释放，链表读取获得匹配的生命周期保障。新增锁成对释放，未改变引用计数、释放责任或原有设备锁顺序，未发现新增竞态、死锁或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/netlink/af_netlink.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

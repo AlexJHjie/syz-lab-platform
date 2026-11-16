@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标基线中的相关调用路径后评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：逐个拒绝 `mode >= XFRM_MODE_MAX` 的模板，阻止越界模式进入后续 XFRM 处理，消除缺少模式范围校验的根因。([github.com](https://github.com/torvalds/linux/commit/32bf94fb5c2ec4ec842152d0e5937cd4bb6738fa.patch)) |
+| 语义正确性 | 10 | `mode` 为无符号字节，该判断完整排除非法范围，并保留全部范围内模式。校验提前到 family 归一化之前，仅影响随后被拒绝的临时输入；错误仍为 `-EINVAL`，合法模板的处理结果与上游一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/include/uapi/linux/xfrm.h)) |
+| 修复完整性 | 10 | 修改同一公共校验函数，等效覆盖 Netlink 策略新增、更新及 IPv4/IPv6 socket 策略编译；循环检查全部模板，保留空模板和深度限制。任一模板非法都会在复制、安装策略之前失败，未发现上游已覆盖而候选遗漏的路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/net/xfrm/xfrm_user.c)) |
+| 回归安全性 | 9 | 校验位置变化不影响合法输入的 family 兼容处理、协议检查或模板复制；非法更新在策略插入前终止，沿原有错误路径退出。源码分析未发现功能回归，但一次 PoV 重放尚未充分验证合法策略组合和重复更新行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/net/xfrm/xfrm_user.c)) |
+| 并发与资源安全 | 9 | 新判断在模板发布前执行，不新增共享状态写入、锁或引用操作；Netlink 构造失败沿既有销毁路径释放策略，socket 路径在分配策略前拒绝非法模板。相关生命周期经静态核对未发现缺陷，但现有重放不能提供并发与资源压力验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/net/xfrm/xfrm_user.c)) |
+
+补丁平均分：**9.6**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

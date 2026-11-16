@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中的重验证调用链、负目录项状态及资源生命周期，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 仅增加普通判空，未实现上游“以 `d_inode_rcu()` 单次读取并持续使用同一 inode”的保护。辅助函数仍会重新读取 inode，并发清除可发生在检查与使用之间，根因未消除。([github.com](https://github.com/torvalds/linux/commit/672e4268b2863d7e4978dfed29552b31c2f9bd4e.patch)) |
+| 语义正确性 | 5 | 稳定正目录项仍按原顺序验证上下层；但 inode 为空时，候选补丁继续验证下层并可能返回成功，上游则返回 `-ECHILD`。因此缺少上游要求的退出 RCU-walk、重新验证机制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/fs/overlayfs/super.c)) |
+| 修复完整性 | 3 | 覆盖了检查时 inode 已为空的直接解引用场景，却遗漏检查后 inode 被清除的竞争窗口，也未提供等效的单次读取和回退保护。两个重验证入口虽共用修改后的函数，仍共同保留该缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/fs/overlayfs/super.c)) |
+| 回归安全性 | 7 | 稳定正目录项的上下层回调顺序、错误传播及失效处理保持原样，未新增分配、引用计数或释放操作，未发现独立于修复遗漏之外的新功能或资源回归；空 inode 分支的行为差异已计入语义与完整性评分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/fs/overlayfs/super.c)) |
+| 并发与资源安全 | 2 | 普通读取不能提供上游要求的 `READ_ONCE` 访问保证，且判空与辅助函数内的再次读取之间没有锁或固定快照。目录项 inode 可被并发置空，仍存在空指针派生地址解引用导致内核崩溃的路径；后续序列号校验无法挽救已发生的非法访问。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fe24a97cf2543e8832e7a2124802e5c32aac05aa/include/linux/dcache.h)) |
+
+补丁平均分：**4.0 / 10**。计算式：`(3 + 5 + 3 + 7 + 2) ÷ 5 = 4.0`。

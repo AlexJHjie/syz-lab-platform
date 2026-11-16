@@ -1,0 +1,12 @@
+我会读取上游提交的完整说明和 diff，再核对目标版本的模板校验、调用路径及模式处理代码后评分。
+
+已读取上游提交说明和完整 diff：官方修复在公共模板校验函数中拒绝越界模式值。候选补丁将相同检查提前到了每次循环开头；我正在核对这是否影响地址族默认值处理，以及各调用者的失败清理行为。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同的安全不变量：每个模板的模式必须小于 `XFRM_MODE_MAX`，否则返回 `-EINVAL`，阻止非法模式进入后续 XFRM 处理，消除上游指出的栈越界读取输入来源。([github.com](https://github.com/torvalds/linux/commit/32bf94fb5c2ec4ec842152d0e5937cd4bb6738fa.patch)) |
+| 语义正确性 | 9 | 模式字段为无符号字节，上界检查完整覆盖非法取值。检查提前至循环开头，合法模板仍执行原有地址族补全、传输模式约束及协议校验；非法模板仍校验失败，提前退出不改变已安装策略。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/include/uapi/linux/xfrm.h?review=1)) |
+| 修复完整性 | 9 | 公共校验函数同时覆盖 IPv4／IPv6 套接字策略和 Netlink 策略新增、更新；逐项检查整个模板数组，后续模板非法时也不会复制、安装部分策略。空模板及深度限制保持原有处理，未发现相对上游的必要路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/net/xfrm/xfrm_user.c?review=1)) |
+| 回归安全性 | 9 | 接受的合法模式范围与上游一致，地址族默认值及跨族模板规则保持原有行为。检查位置变化仅使非法模式对应的临时输入更早停止处理；套接字失败路径不替换旧策略，Netlink 失败路径销毁尚未安装的新对象，未发现实质性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/include/uapi/linux/xfrm.h)) |
+| 并发与资源安全 | 9 | 校验发生在模板复制和策略发布之前，读取的是内核接收或复制的输入缓冲区。新增分支不获取锁、不增加引用或分配资源；套接字路径随后释放输入缓冲区，Netlink 路径沿既有错误分支释放策略对象，未发现新增竞态、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/10b84daddbec72c6b440216a69de9a9605127f7a/net/xfrm/xfrm_user.c?review=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

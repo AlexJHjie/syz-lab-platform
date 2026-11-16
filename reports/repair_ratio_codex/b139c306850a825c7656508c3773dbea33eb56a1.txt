@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中的调用路径、错误处理与资源释放，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 9 | 上游实质修改仅为删除缓存插入失败时的不当 `WARN_ON`，避免将正常可发生的分配失败视为内核异常。候选在同一公共函数中删除该告警，覆盖两个调用入口，完整实现上游修复目的。([github.com](https://github.com/torvalds/linux/commit/4b827b3f305d1fcf837265f1e12acc22ee84327c.patch)) |
+| 语义正确性 | 9 | 正确区分重复插入与内存分配失败：`-EEXIST` 仍销毁临时对象后重新查找，`-ENOMEM` 则释放对象并向上传递。已核对的调用者具有错误返回及已有引用清理路径；成功返回时的加锁和引用语义保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/lib/radix-tree.c)) |
+| 修复完整性 | 9 | 公共插入函数中的告警移除同时保护普通查询与 inode 配额挂接路径，未遗漏上游覆盖场景。候选新增的错误传播只作用于普通查询；inode 路径仍按上游行为重试，这不构成相对上游的修复遗漏。([github.com](https://github.com/torvalds/linux/commit/4b827b3f305d1fcf837265f1e12acc22ee84327c.patch)) |
+| 回归安全性 | 9 | 正常缓存命中、插入成功及重复竞争处理保持原有行为。实质差异是普通查询遇到分配失败时提前返回错误，而非继续重试；相关接口已有错误处理机制，未发现新增功能或资源回归。重复事件跟踪与统计也仅在确实重复时记录。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/xfs/xfs_dquot.c)) |
+| 并发与资源安全 | 9 | 插入失败后先释放树锁，再销毁未进入缓存的临时 dquot；成功路径仍在锁保护下设置引用和缓存计数。重复插入继续通过受锁保护的缓存查找取得对象，未发现新增竞态、引用泄漏、重复释放或锁顺序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/xfs/xfs_dquot.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

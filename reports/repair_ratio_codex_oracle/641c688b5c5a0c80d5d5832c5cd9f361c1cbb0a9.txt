@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本的绑定、解绑及错误处理路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游一致，仅在 CONNECT 事件入队成功后增加绑定引用，消除了“绑定失败、不调用解绑，却遗留额外引用”的泄漏根因，使关闭文件时能够释放对象及相关资源。([github.com](https://github.com/torvalds/linux/commit/83e30f2bf86ef7c38fbd476ed81a88522b620628.patch)) |
+| 语义正确性 | 9 | 入队失败仍返回原错误并保留 FAILED 状态；入队成功固定返回 0，与事件队列接口的成功返回值等价。绑定成功后启动控制器失败，仍通过解绑归还引用，操作顺序正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c7873e3364570ec89343ff4877e0f27a7b21a61/drivers/usb/gadget/legacy/raw_gadget.c)) |
+| 修复完整性 | 9 | 虽然遗漏上游显式清空 gadget 私有数据的操作，但目标版本中绑定失败会沿设备探测失败路径进入统一清理，清空同一个 driver_data 字段，实现等效回滚；不能据此认定存在悬空指针遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c7873e3364570ec89343ff4877e0f27a7b21a61/include/linux/usb/gadget.h)) |
+| 回归安全性 | 9 | 正常绑定、失败返回及解绑行为保持一致；注册失败后进入 FAILED 状态，同一对象再次 RUN 会被拒绝。未发现此次修改引入的功能或兼容性回归，结论基于源码路径核对。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c7873e3364570ec89343ff4877e0f27a7b21a61/drivers/usb/gadget/legacy/raw_gadget.c)) |
+| 并发与资源安全 | 9 | 成功绑定取得的引用仍与解绑释放配对，失败绑定不再取得多余引用；异步回调在绑定及控制器启动成功后才启用，失败路径的私有数据由设备核心清理。未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1c7873e3364570ec89343ff4877e0f27a7b21a61/drivers/usb/gadget/udc/core.c)) |
+
+补丁平均分：**9.2**。计算式：**(10 + 9 + 9 + 9 + 9) ÷ 5 = 9.2**。

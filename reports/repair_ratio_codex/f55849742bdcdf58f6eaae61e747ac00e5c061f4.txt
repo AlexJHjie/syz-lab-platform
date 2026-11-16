@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再对照目标基线的注册、校验及故障处理路径，核实候选补丁是否提供等效保护。
+
+候选补丁修正了 MINOR 校验提前返回的问题。我正在核实：禁止不受支持的组合注册后，写保护、撤销注册及页表清理路径是否仍能进入上游加以保护的 marker 代码。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 修正 MINOR 校验提前返回导致 WP 能力检查被绕过的问题，使未启用 `CONFIG_PTE_MARKER_UFFD_WP` 时的 shmem/hugetlbfs MINOR＋WP 注册被拒绝，从源头阻止不受支持的写保护状态形成，对目标基线提供等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/include/linux/userfaultfd_k.h)) |
+| 语义正确性 | 9 | 保留合法 MINOR、匿名内存 WP 及启用 marker 时的组合注册行为；不支持的组合在注册预检查阶段返回 `-EINVAL`，发生在 VMA 拆分和状态更新之前。重复注册也先经过该校验，不能绕过限制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/include/linux/userfaultfd_k.h)) |
+| 修复完整性 | 9 | 虽未逐处复制上游的编译条件保护，但已核实等效机制：WRITEPROTECT 和 COPY_MODE_WP 依赖已注册的 WP 状态；基线普通页清理 helper 已有配置保护，hugetlb 非 present 分支的判断在关闭配置时恒假，present 分支则无法获得文件 WP 页表项。未发现上游相关路径的实质遗漏。([github.com](https://github.com/torvalds/linux/commit/515778e2d790652a38a24554fdb7f21420d91efc.patch)) |
+| 回归安全性 | 9 | 新增拒绝仅针对配置明确不支持的文件映射 WP 组合；配置开启时，支持的映射类型及模式保持原有结果。撤销注册仍可处理候选补丁允许建立的状态，未发现合法功能被误拒绝或新增资源消耗。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/mm/Kconfig)) |
+| 并发与资源安全 | 9 | 校验沿用注册和撤销注册的 `mmap_write_lock`，写保护操作沿用 `mmap_read_lock`；拒绝发生在注册状态修改前，不新增分配、引用计数或释放操作。相关页表锁、TLB 刷新及页面释放顺序保持原有机制，未发现新增竞态或生命周期缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/fs/userfaultfd.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

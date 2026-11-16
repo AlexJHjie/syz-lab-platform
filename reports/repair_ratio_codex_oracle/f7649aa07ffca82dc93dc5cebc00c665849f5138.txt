@@ -1,0 +1,10 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用链与状态处理，判断候选补丁是否提供等效保护。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在请求上下文创建时初始化描述长度，消除了“必须先执行嵌套搜索才能获得有效长度”的依赖；即使进程没有订阅任何 keyring，构造及链接路径也不会因长度未初始化而触发 BUG。与上游针对崩溃根因的修复一致。([github.com](https://github.com/torvalds/linux/commit/ede0fa98a900e657d1fcd80b50920efc896c1a4c.patch)) |
+| 语义正确性 | 9 | 初始化值与原搜索路径计算的长度一致，保留查找、权限检查、负键和过期状态处理及错误返回；未改变匹配回调和链接操作的契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/befad944e2312c18d855013ce154ca7d2b110ade/security/keys/request_key.c?x=1)) |
+| 修复完整性 | 9 | 虽未包含上游对 `keyring_search`、proc 和授权键查找的初始化调整，但候选保留了嵌套搜索中的长度计算：这些路径实际使用索引前仍会初始化，无可搜索 keyring 时则直接返回，不进入使用该索引的链接路径。因此未确认存在实质遗漏；构造中的二次查找、已有键复用和失败回滚也获得有效长度。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/befad944e2312c18d855013ce154ca7d2b110ade/security/keys/keyring.c)) |
+| 回归安全性 | 9 | 新增计算与上游在相同入口采用的计算一致；原有搜索及其他调用者的补偿初始化继续生效。未发现正常查找、授权键获取、proc 可见性或键构造行为发生功能回归；保留的重复计算不构成实质缺陷。([github.com](https://github.com/torvalds/linux/commit/ede0fa98a900e657d1fcd80b50920efc896c1a4c.patch)) |
+| 并发与资源安全 | 9 | 修改仅初始化调用栈上的搜索上下文；构造串行化、并发后二次查找、链接编辑提交与取消、配额回滚及引用释放路径均得到保留。未发现新增竞态、死锁、UAF 或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/befad944e2312c18d855013ce154ca7d2b110ade/security/keys/request_key.c?x=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

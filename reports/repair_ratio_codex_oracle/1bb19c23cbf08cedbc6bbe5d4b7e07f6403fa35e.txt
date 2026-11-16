@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中 KSM 的遍历、退出与清理路径，判断候选补丁是否提供等效保护。
+
+上游的关键修改是在获取读锁后、首次遍历 VMA 前检查退出状态；候选补丁已加入同样的检查。两者的主要差异是候选仍保留循环内的检查，我正在核对它对遍历中退出、错误返回及资源清理的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游一样，在取得 `mmap_read_lock` 后、首次执行 VMA 遍历前检查退出状态，避免访问已销毁且外部锁标志已清除的 Maple Tree，直接消除原竞态触发条件。([github.com](https://github.com/torvalds/linux/commit/6db504ce55bdbc575723938fc480713c9183f6a2.patch)) |
+| 语义正确性 | 9 | 候选保留循环内退出检查，属于安全的提前结束：此时读锁仍保护 VMA，退出中的地址空间交由退出路径释放；正常地址空间的解除合并、错误返回及状态处理保持正确，未发现与上游的实质语义偏差。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/mm/ksm.c)) |
+| 修复完整性 | 9 | 覆盖取得读锁前已退出、等待锁期间完成销毁及遍历期间开始退出等必要时序。新增跳转仍执行 rmap 清理、解锁和退出 mm_slot 的释放；解除合并失败时仍走原错误路径，未遗漏上游保护的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/mm/ksm.c)) |
+| 回归安全性 | 9 | 新增分支只跳过已退出 mm 的 VMA 遍历，并继续公共清理；保留的循环内检查未破坏正常解除合并和 sysfs 返回行为。源码核对未发现新增功能错误或资源耗尽路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/mm/ksm.c)) |
+| 并发与资源安全 | 9 | 检查与遍历处于同一读锁区间，VMA 释放和树销毁需要写锁，因此检查通过后不会发生并发销毁。原有扫描游标、自旋锁及 `mmgrab`/`mmdrop` 生命周期约束继续成立，新增跳转未造成锁或引用失衡。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/mm/mmap.c?x=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并结合目标版本的调用路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 仅删除告警，未修复默认超时查询遗漏协议分支的根因。UDPLITE、GRE 查询仍使 `timeouts` 保持 NULL 并返回 `-EOPNOTSUPP`；上游则分别接入 UDP 共享超时和 GRE 的网络命名空间超时数据。PoV 不再触发告警不代表恢复了正确功能。([github.com](https://github.com/torvalds/linux/commit/89259088c1b7fecb43e8e245dc931909132a4e03.patch)) |
+| 语义正确性 | 3 | 已启用的 UDPLITE、已注册的 GRE 均可具有合法超时配置，候选补丁仍将其默认值查询错误地判为不支持。尤其 GRE 的默认值设置回调可以更新配置，但查询无法读回，未恢复上游要求的接口行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da5322e65940e4e8426613a8ff3d99a08b350a52/net/netfilter/nf_conntrack_proto_udp.c)) |
+| 修复完整性 | 2 | 未实现上游涉及的两条关键查询路径，也没有其他机制提供等效保护；GRE 按配置及 `net_id` 获取实际超时数据的处理全部缺失。此外，上游为其他遗漏协议保留并增强诊断，候选补丁将该诊断一并移除。([github.com](https://github.com/torvalds/linux/commit/89259088c1b7fecb43e8e245dc931909132a4e03.patch)) |
+| 回归安全性 | 8 | 修改没有改变已有成功查询分支、返回值处理或超时配置，未发现新增功能错误。明确的退化是其他协议遗漏也会静默返回错误，失去上游保留的诊断能力；不能将原有 UDPLITE、GRE 功能缺失另算为新增回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da5322e65940e4e8426613a8ff3d99a08b350a52/net/netfilter/nfnetlink_cttimeout.c)) |
+| 并发与资源安全 | 8 | 删除告警未新增共享状态访问或资源操作；遗漏协议仍在分配回复缓冲区之前进入错误路径，并释放取得的协议模块引用，NULL 超时指针也不会传入序列化回调。未发现本次修改引入竞态、UAF 或泄漏，但这不能补偿功能修复的缺失。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da5322e65940e4e8426613a8ff3d99a08b350a52/net/netfilter/nfnetlink_cttimeout.c)) |
+
+补丁平均分：**4.6 / 10**。计算式：`(2 + 3 + 2 + 8 + 8) ÷ 5 = 4.6`。

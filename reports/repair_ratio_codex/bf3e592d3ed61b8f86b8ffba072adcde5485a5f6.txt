@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的完成、重试及任务上下文路径，判断候选补丁是否提供等效保护。
+已读到上游完整补丁。候选补丁将常规异步完成的通知移到了 task_work，但保留了重试分支中的直接通知；目标版本的重试条件包含任务上下文检查，因此还需沿调用链核对，不能仅凭这一形式差异判定缺陷。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 将可能来自软、硬中断的最终完成通知移至 task_work，消除了上游指出的中断上下文调用可睡眠 fsnotify 的根因。重试分支虽保留直接通知，但其成立必须通过 `in_task()` 检查，不构成同一漏洞的遗漏。([github.com](https://github.com/torvalds/linux/commit/b000145e9907809406d8164c3b2b8861d95aecd1.patch)) |
+| 语义正确性 | 9 | 保留返回值修正、部分 I/O 累计、文件位置更新及重试标志处理；同步成功路径直接通知，异步最终完成在通知后发布完成结果。与上游不同的写冻结保护释放时机沿用基线，未发现接口契约破坏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+| 修复完整性 | 9 | 覆盖异步成功、错误完成及不可重试错误；可重试错误受任务上下文检查保护，重试准备失败仍走原失败完成路径。任务退出导致 task_work 入队失败时，后备工作队列仍执行新增通知回调；IOPOLL 保持上游未修改的独立路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+| 回归安全性 | 9 | 保留基线同步完成和重试尝试的通知行为，未新增分配或额外任务排队。通知延后复用原完成任务，缓冲区归还和 CQE 处理仍交给原完成函数；源码审核未发现本次修改引入的实质回归，单次 PoV 通过不作为全面验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+| 并发与资源安全 | 9 | 通知发生在请求完成及文件引用释放之前，沿用已有任务队列和引用生命周期；写冻结保护在各次完成时释放，新增回调不会再次释放。未发现新增 UAF、重复释放、引用泄漏或锁顺序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/105a36f3694edc680f3e9318cdd3c03722e42554/io_uring/rw.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

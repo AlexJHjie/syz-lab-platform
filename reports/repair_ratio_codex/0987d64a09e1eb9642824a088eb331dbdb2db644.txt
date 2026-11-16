@@ -1,0 +1,11 @@
+已读取上游完整补丁和目标基线的关键代码。上游放宽限制依赖哈希表已改用安全分配器，而目标基线仍使用旧分配路径；我正在核对候选补丁删除告警后，对普通哈希表、per-CPU 哈希表及嵌套映射的影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 仅删除告警，未建立上游放宽限制所依赖的安全条件：上游已采用 `bpf_mem_alloc`，目标基线仍直接动态分配普通哈希元素。候选补丁不能消除分配器重入风险，PoV 不再触发告警不足以证明根因已修复。([github.com](https://github.com/torvalds/linux/commit/34dd3bad1a6f1dc7d18ee8dd53f1d31bffd2aee8.patch)) |
+| 语义正确性 | 5 | 保留原有加载返回值和拒绝条件，但未实现上游按映射类型区分的语义：普通非预分配哈希表在 RT 上仍被拒绝，而上游明确保留的 per-CPU 哈希表内核告警被一并删除。基线缺少安全分配器，意味着需要配套移植，不能仅靠删除告警达到等效行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ce522ba9ef7e2d9fb22a39eb3371c0c64e2a433e/kernel/bpf/verifier.c)) |
+| 修复完整性 | 3 | 未分别处理直接映射及内层映射的 per-CPU 类型，也未实现普通哈希表的条件放行；保留了 PERF_EVENT 和 sleepable 程序的预分配限制，但整体覆盖明显少于上游。([github.com](https://github.com/torvalds/linux/commit/34dd3bad1a6f1dc7d18ee8dd53f1d31bffd2aee8.patch)) |
+| 回归安全性 | 8 | 删除告警没有扩大获准执行的程序集合，原有功能性拒绝条件仍在，未发现新增功能错误或资源耗尽路径。明确的行为损失是取消了上游仍要求保留的 per-CPU 风险告警；验证器日志提示仍保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ce522ba9ef7e2d9fb22a39eb3371c0c64e2a433e/kernel/bpf/verifier.c)) |
+| 并发与资源安全 | 8 | 未改变桶锁、元素计数、分配失败回滚或 RCU 释放流程，PERF_EVENT 与 sleepable 限制也仍有效，未发现新增竞态、泄漏或重复释放。基线已有的动态分配重入风险仍存在，其未修复影响已计入根因和完整性评分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ce522ba9ef7e2d9fb22a39eb3371c0c64e2a433e/kernel/bpf/hashtab.c)) |
+
+补丁平均分：**5.2 / 10**。计算式：`(2 + 5 + 3 + 8 + 8) ÷ 5 = 5.2`。

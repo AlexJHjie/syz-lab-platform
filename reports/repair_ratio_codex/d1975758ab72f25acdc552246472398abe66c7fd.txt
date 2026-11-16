@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再核对目标版本中的调用路径、返回值及页面引用处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游修复的是 GUP 公共实现中地址范围加法溢出仍返回 0 的错误，改为返回 `-EOVERFLOW`。候选仅删除一个调用者的告警，底层错误返回仍存在，未恢复上游要求的安全不变量。([github.com](https://github.com/torvalds/linux/commit/9883c7f84053cec2826ca3c56254601b5ce9cdbe.patch)) |
+| 语义正确性 | 3 | 修改后的自测路径仍能返回 `-EFAULT`，但这本就是原有行为；候选没有实现上游对溢出参数返回 `-EOVERFLOW` 的接口语义，`get_user_pages_fast()` 和 `pin_user_pages_fast()` 仍可收到错误的零返回。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/825a0714d2b3883d4f8ff64f6933fb73ee3f1834/drivers/iommu/iommufd/selftest.c)) |
+| 修复完整性 | 2 | 仅覆盖页面一致性检查中的一个告警点，未保护共享 GUP 实现及其他调用者。目标版本的映射检查、引用计数检查仍有同类 `WARN_ON`；它们缺少等效的底层溢出修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/825a0714d2b3883d4f8ff64f6933fb73ee3f1834/drivers/iommu/iommufd/selftest.c)) |
+| 回归安全性 | 8 | 该局部修改保留成功路径、负错误传播和零返回时的失败退出，仅取消告警；未发现新增功能或兼容性回归。但这只能说明修改本身影响有限，不能证明原漏洞已修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/825a0714d2b3883d4f8ff64f6933fb73ee3f1834/drivers/iommu/iommufd/selftest.c)) |
+| 并发与资源安全 | 8 | 修改未改变锁、引用计数或资源释放顺序：成功取得临时页面引用后仍执行 `put_page()`，检查失败仍经调用者解除固定、解锁并释放资源。未发现本次修改新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/825a0714d2b3883d4f8ff64f6933fb73ee3f1834/drivers/iommu/iommufd/selftest.c)) |
+
+补丁平均分：**4.4 / 10**。计算式：`(1 + 3 + 2 + 8 + 8) ÷ 5 = 4.4`。

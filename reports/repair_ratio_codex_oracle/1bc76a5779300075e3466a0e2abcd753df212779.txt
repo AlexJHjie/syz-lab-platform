@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的调用路径、运行时电源管理及对象生命周期。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游根因是 TTY 路径允许 `hu->serdev` 为空，却无条件访问其设备进行运行时电源管理。候选完整实现上游接收路径的判空保护，并在发送入队路径消除同类空指针访问，恢复了相关安全不变量。([github.com](https://github.com/torvalds/linux/commit/2fc7acb69fa3573d4bf7a90c323296d840daf330.patch)) |
+| 语义正确性 | 10 | 判空仅控制依赖 serdev 的电源管理操作；接收解析、发送排队、错误返回及报文释放行为均保留。serdev 存在时，原有异步接收唤醒、同步发送唤醒和自动挂起调用顺序不变，符合两种传输方式的接口语义。([github.com](https://github.com/torvalds/linux/blob/835d31d319d9c8c4eb6cac074643360ba0ecab10/drivers/bluetooth/hci_h5.c?plain=1)) |
+| 修复完整性 | 10 | 覆盖上游唯一实质修改涉及的接收末尾路径，并额外保护发送中合法报文及未知类型处理后共同到达的电源管理路径。接收分配失败、发送超长及非活动状态均提前返回，不会遗漏新的空指针访问，也不需要新增回滚。([github.com](https://github.com/torvalds/linux/commit/2fc7acb69fa3573d4bf7a90c323296d840daf330.patch)) |
+| 回归安全性 | 9 | TTY 路径跳过不存在的 serdev 电源管理后继续正常收发；serdev 路径执行原有操作。修改不影响 H5 状态机、队列处理和关闭清理，源码审核未发现新增功能或兼容性缺陷；现有验证尚未充分覆盖真实设备的休眠与唤醒组合。([github.com](https://github.com/torvalds/linux/blob/835d31d319d9c8c4eb6cac074643360ba0ecab10/drivers/bluetooth/hci_ldisc.c)) |
+| 并发与资源安全 | 9 | serdev 指针在设备注册前建立，新增判断未改变其生命周期或现有回调同步。电源管理 get/put 在同一条件块内配对，同步恢复失败时仍保留对应 put；未新增锁、分配或释放操作，未发现新增竞态、引用泄漏或重复释放。([github.com](https://github.com/torvalds/linux/blob/835d31d319d9c8c4eb6cac074643360ba0ecab10/drivers/bluetooth/hci_h5.c?plain=1)) |
+
+补丁平均分：**9.6 / 10**。计算式：**(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6**。

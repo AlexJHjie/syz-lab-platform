@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本的验证、回调及清理路径，最后按五项指标评分。
+
+上游按数据表示方式拒绝冲突：非零 `datalen` 的模块不能接收 SIMPLE 立即数。候选补丁改为只拒绝长度大于 4 字节的情况；已核对的 CMP、U32 路径均被覆盖，我会继续确认目标版本中是否有遗漏的较小结构，以及提前拒绝时的资源清理是否安全。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 7 | 已阻断目标版本 CMP、U32 将 SIMPLE 立即数误作指针的实际路径。但上游拒绝所有非零 `datalen`，候选仅拒绝大于 4 字节，未完整恢复通用接口的数据表示不变量；结构较小也不代表回调接受立即数。([github.com](https://github.com/torvalds/linux/commit/9cd3fd2054c3b3055163accbf2f31a4426f10317.patch)) |
+| 语义正确性 | 8 | 对目标版本现有实现，CMP、U32 被正确拒绝，其余模块仍由原有 `change` 分支拒绝 SIMPLE；错误返回和状态赋值顺序正确。通用接口对 `datalen` 为 1–4 且无 `change` 的模块仍存在表示契约缺口，但未发现该基线内的实际实例。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/296a7b7eb79246912de31ee799cb85220931231a/net/sched/ematch.c)) |
+| 修复完整性 | 7 | 已覆盖基线内现有模块的相关路径，树中任一匹配项失败仍会触发整树回滚。相比上游，遗漏了通用验证器中非零且不超过 4 字节的拒绝范围；这是保护范围缺口，不能据此声称现有模块仍可绕过。([github.com](https://github.com/torvalds/linux/commit/9cd3fd2054c3b3055163accbf2f31a4426f10317.patch)) |
+| 回归安全性 | 9 | 新检查仅影响 SIMPLE 与较大固定数据结构的冲突组合；普通数据复制、合法回调、容器引用及导出行为保持原有流程。结合现有模块实现，未发现新增功能回归或资源耗尽路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/296a7b7eb79246912de31ee799cb85220931231a/net/sched/ematch.c)) |
+| 并发与资源安全 | 9 | 拒绝发生在数据分配和回调执行之前；失败项仍保持零初始化状态，整树清理会释放此前成功项及模块引用。未改变锁、发布时序或引用管理，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/296a7b7eb79246912de31ee799cb85220931231a/net/sched/ematch.c)) |
+
+补丁平均分：**8.0**。计算式：`(7 + 8 + 7 + 9 + 9) ÷ 5 = 8.0`。

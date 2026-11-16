@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中缓冲区的读写、释放及设备断开路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对关闭文件时遗漏释放未读报告的问题补充清理。候选在释放列表对象前遍历全部槽位，回收残留报告，恢复报告内存随所属文件销毁的安全不变量，真正消除泄漏根因。([github.com](https://github.com/torvalds/linux/commit/a5623a203cffe2d2b84d2f6c989d9017db1856af.patch)) |
+| 语义正确性 | 9 | 基线使用零初始化分配列表，成功读取后释放并清空槽位，读取失败则保留报告。因此全槽位清理不会重复释放已读报告，也能正确回收读取失败后遗留的报告；返回值及原有设备关闭顺序保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aa051d36ce4ae23b488489f6b15abad68b59ca23/drivers/hid/hidraw.c)) |
+| 修复完整性 | 9 | 覆盖空队列、部分读取、队列满、索引回绕、报告分配失败以及设备断开后关闭等状态。候选不依赖头尾索引的大小关系，还避免了上游此次提交中线性遍历在 `tail > head` 时跳过清理的局限。([github.com](https://github.com/torvalds/linux/commit/a5623a203cffe2d2b84d2f6c989d9017db1856af.patch)) |
+| 回归安全性 | 9 | 清理仅发生于文件最终释放阶段，不影响存续文件的读写、通知及其他打开实例。扫描范围为固定大小的数组，没有新增分配或失败路径；将清理移至自旋锁外还缩短了关闭中断的临界区，未发现相关功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aa051d36ce4ae23b488489f6b15abad68b59ca23/drivers/hid/hidraw.c)) |
+| 并发与资源安全 | 9 | 候选先持有与报告回调相同的锁摘除节点，再解锁清理；摘除时既有回调已完成，后续回调无法再访问该列表。最终文件引用释放保证不会与同一文件的在途读取并发，外层写锁继续串行化断开及设备引用释放，因此锁外清理具有等效保护，未发现 UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aa051d36ce4ae23b488489f6b15abad68b59ca23/drivers/hid/hidraw.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

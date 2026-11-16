@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的 rename 调用链、配额初始化及失败处理，完成比较后按指定格式评分。
+
+上游修复仅在普通 rename 路径中补充源 inode 的配额初始化；候选补丁的插入位置同样早于 rename 事务，并额外初始化交换重命名的两个 inode。我会继续核对配额初始化的重复调用、引用释放和 VFS 对交换目标的保证，判断这些额外修改是否引入回归。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同安全不变量：在源 inode 标脏可能触发 extra_isize 扩展及外部 xattr 块分配前完成配额初始化，消除未初始化配额即分配或记账的问题，而非仅屏蔽告警。([github.com](https://github.com/torvalds/linux/commit/fae381a3d79bb94aa2eb752170d47458d778b797.patch)) |
+| 语义正确性 | 9 | 源 inode 初始化虽放在目标目录初始化之后，但仍早于目录项读取、延迟分配处理及 rename 事务，满足上游要求的时序；新增调用均检查并返回错误。交换路径的两个 inode 均须存在，无条件初始化符合该路径契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/ext4/namei.c?review=1)) |
+| 修复完整性 | 9 | 覆盖上游涉及的普通重命名、覆盖目标、目录移动及 whiteout 路径，并额外保护交换重命名中两个 inode 的标脏操作。初始化失败发生在 rename 修改和资源获取之前，后续失败清理与 whiteout 回滚仍沿原有路径执行，未发现必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/ext4/namei.c?review=1)) |
+| 回归安全性 | 9 | 额外初始化交换双方与其后续均会标脏的行为一致；已初始化对象重复调用会跳过已有配额引用，无活动配额时直接返回。新增失败出口避免在准备不完整时修改目录项，未发现正常重命名或交换功能的实质回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/ext4/namei.c?review=1)) |
+| 并发与资源安全 | 9 | 沿用 VFS 的重命名锁及配额框架的锁、引用管理；初始化位于 rename 事务外，保留配额回调的事务与锁顺序。初始化失败会释放临时引用，成功引用由 inode 生命周期管理，未发现新增泄漏、重复释放或死锁路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b229b6ca5abbd63ff40c1396095b1b36b18139c3/fs/namei.c?review=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

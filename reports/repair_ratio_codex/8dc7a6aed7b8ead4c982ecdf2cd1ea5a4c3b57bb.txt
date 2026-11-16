@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本的调用链及锁定范围后评分。
+
+上游对所有受支持模式都持有 inode 锁直至请求完成；候选补丁只为 `file_modified()` 补锁。我正在核对提前解锁后的请求与属性更新，判断这一差异是否留下实际的并发缺口。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 候选补丁使原先不加锁的纯 `KEEP_SIZE` 路径也在持有 inode 锁时执行 `file_modified()`，覆盖其权限清除、`notify_change()` 和时间更新，真正修复了上游指出的调用契约违规。([github.com](https://github.com/torvalds/linux/commit/44361e8cf9ddb23f17bdcc40ca944abf32e83e79.patch)) |
+| 语义正确性 | 6 | 返回值及单次操作顺序保持正确，但纯 `KEEP_SIZE` 在发送分配请求前已解锁，仍可与 `setattr` 交错。根据源码可构造这样的时序：`setattr` 返回分配前的属性，分配完成并使缓存失效后，该旧回复才安装属性并重新标记缓存有效，导致块数等属性陈旧；上游的完整临界区排除了这一交错。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/fuse/file.c)) |
+| 修复完整性 | 6 | 已覆盖所有模式下 `file_modified()` 的持锁要求，并保留扩容、打洞、清零及 DAX 路径的原有保护；但未等效实现上游对纯 `KEEP_SIZE` 请求执行至属性失效处理结束的串行化，留下必要的并发场景缺口。([github.com](https://github.com/torvalds/linux/commit/44361e8cf9ddb23f17bdcc40ca944abf32e83e79.patch)) |
+| 回归安全性 | 8 | 新增锁只在原先未持锁的分支取得，且在检查错误前释放；原有持锁分支不会重复加锁。未发现新增的返回值错误、锁泄漏或 DAX 锁顺序变化。上述并发缺口属于修复不完整，不能据此认定为新引入的回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/fuse/file.c)) |
+| 并发与资源安全 | 6 | 新增锁的取得与释放配对正确，未发现新增的引用计数或内存生命周期问题；但 inode 锁未覆盖纯 `KEEP_SIZE` 的实际分配及完成处理，属性回复与缓存失效之间仍存在上述竞态，未达到上游的并发保护范围。([github.com](https://github.com/torvalds/linux/commit/44361e8cf9ddb23f17bdcc40ca944abf32e83e79.patch)) |
+
+补丁平均分：**7.0**。计算式：`(9 + 6 + 6 + 8 + 6) ÷ 5 = 7.0`。

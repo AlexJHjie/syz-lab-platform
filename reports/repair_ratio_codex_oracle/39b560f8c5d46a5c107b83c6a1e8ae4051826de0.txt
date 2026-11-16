@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链及空指针处理，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复针对 dump 调用传入 NULL `info` 时的空指针解引用。候选补丁通过条件表达式安全取得 `extack`，与上游恢复相同的安全不变量，直接消除根因。([github.com](https://github.com/torvalds/linux/commit/46cdedf2a0fa20a99ca8be40bccde7487e13b77a.patch)) |
+| 语义正确性 | 10 | 普通 GET 仍传递原有 `info->extack`，dump 则传递 NULL；下游错误消息宏支持 NULL，状态查询回调也不依赖非空 `extack`。提前保存指针不影响返回值、状态查询及完成操作的语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/55be6084c8e0e0ada9278c2ab60b7a584378efda/net/ethtool/pse-pd.c)) |
+| 修复完整性 | 10 | 已核对普通 GET、逐设备 dump、无 PHY、无 PSE、缺少状态回调及驱动查询失败路径。候选补丁统一保护该回调入口，保留不支持设备的跳过行为、其他错误的传播及回复清理，与上游覆盖等效。([github.com](https://github.com/torvalds/linux/blob/55be6084c8e0e0ada9278c2ab60b7a584378efda/net/ethtool/netlink.c)) |
+| 回归安全性 | 10 | 修改仅将上游的条件取值保存为局部变量；合法请求的错误报告、状态输出和 dump 行为均保持一致。核对相关调用者及驱动实现后，未发现本次修改引入功能或兼容性回归。([github.com](https://github.com/torvalds/linux/commit/46cdedf2a0fa20a99ca8be40bccde7487e13b77a.patch)) |
+| 并发与资源安全 | 10 | 调用者的 RTNL 保护、PSE 查询互斥锁及设备引用管理保持原有配对；`ethnl_ops_begin()` 失败时直接返回，成功后各查询结果均经过 `ethnl_ops_complete()`。新增局部指针不改变对象生命周期，也不引入资源分配或释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/55be6084c8e0e0ada9278c2ab60b7a584378efda/net/ethtool/netlink.c)) |
+
+补丁平均分：**10.0**；计算式：**(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0**。

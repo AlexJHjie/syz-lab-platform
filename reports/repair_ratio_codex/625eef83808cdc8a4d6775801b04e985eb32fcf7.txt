@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的调用链、范围计算及清理路径核验候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复的核心是将 NOCOW 检查缩短后的实际长度传回 iomap。候选补丁改从本次创建的 ordered extent 获取该长度，同样恢复“提交范围不得超出实际准备范围”的不变量，属于等效根因修复。([github.com](https://github.com/torvalds/linux/commit/7833b865953c8e62abc76a3261c04132b2fb69de.patch)) |
+| 语义正确性 | 9 | 在目标版本中，成功的 NOCOW、PREALLOC 和 COW 路径均创建从本次 `start` 开始的 ordered extent，其长度对应实际写入范围。因此新的长度限制保留映射边界、文件大小更新及预留空间释放语义；失败返回发生在新增解引用之前。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a27648c742104a833a01c54becc24429898d85bf/fs/btrfs/inode.c)) |
+| 修复完整性 | 9 | 覆盖 NOCOW 缩短、预分配写、转入 COW 及分配结果缩短等场景，后续部分提交与未提交区间清理也使用修正后的 iomap 范围。上游将两处提前返回改为统一出口，但这些分支尚未预留元数据，候选保留原返回方式未遗漏资源回滚。([github.com](https://github.com/torvalds/linux/commit/7833b865953c8e62abc76a3261c04132b2fb69de.patch)) |
+| 回归安全性 | 9 | 普通 COW 与 PREALLOC 路径的 ordered extent 长度和原有映射限制一致；NOCOW 路径则纠正旧 extent map 可能过大的限制。读取路径及错误码保持原行为，源码核验未发现本次修改引入的功能回归，但单次 PoV 不能替代完整回归测试。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a27648c742104a833a01c54becc24429898d85bf/fs/btrfs/inode.c)) |
+| 并发与资源安全 | 9 | 新增读取发生在 ordered extent 创建成功之后、bio 提交及拆分之前，调用方持有该对象引用；后续结束回调释放引用。未发现新增竞态或生命周期缺口，修正范围也与部分提交、剩余区间取消所依赖的 ordered extent 边界一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a27648c742104a833a01c54becc24429898d85bf/fs/btrfs/ordered-data.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

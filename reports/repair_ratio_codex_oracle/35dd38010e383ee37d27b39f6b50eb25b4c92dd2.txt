@@ -1,0 +1,13 @@
+我会读取上游提交的完整 diff，并核对目标版本中 URB 回调、工作队列及清理路径，再评价候选补丁。
+
+上游通过检查工作项是否初始化来避免非法取消；候选补丁则在所有失败清理入口之前统一初始化工作项。目前未发现上游保护场景的遗漏，我会继续核对重复调度、取消后复用及 URB 提前初始化的语义。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过跳过未初始化工作项的取消操作修复告警；候选在所有可能进入清理的失败点之前初始化全部工作项，确保取消时工作项始终有效，恢复了同等安全不变量。([github.com](https://github.com/torvalds/linux/commit/6f489a966fbeb0da63d45c2c66a8957eab604bf6.patch)) |
+| 语义正确性 | 9 | 初始化提前不会执行工作函数；删除回调中的重复初始化后仍保留原有调度行为，符合工作项初始化后重复使用的接口语义，未改变正常传输和错误返回。([github.com](https://github.com/torvalds/linux/blob/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/include/linux/workqueue.h)) |
+| 修复完整性 | 9 | 覆盖端点缺失或对齐非法、核心设备注册失败、首次或部分 URB 提交失败、设备启动失败，以及挂起和断开时的取消路径；尚未收到首次完成回调的工作项也已初始化，未发现上游修复场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/drivers/media/usb/siano/smsusb.c)) |
+| 回归安全性 | 9 | URB 初始化仅提前执行一次，未新增提交、缓冲区分配或释放；早期失败时尚未提交的 URB 可安全经过终止操作。挂起后恢复继续复用工作项，未发现本次修改引入的功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/drivers/usb/core/urb.c)) |
+| 并发与资源安全 | 9 | 保留原有同步取消和缓冲区归还流程，同时避免回调反复重置工作项的队列状态及关联信息，使重复调度与同步取消使用同一有效工作项；未发现候选新增的竞态、引用计数或资源生命周期缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/4d6d4c7f541d7027beed4fb86eb2c451bd8d6fff/drivers/media/usb/siano/smsusb.c)) |
+
+补丁平均分：**9.0**，计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

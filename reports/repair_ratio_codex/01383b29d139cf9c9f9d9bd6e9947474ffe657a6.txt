@@ -1,0 +1,10 @@
+我会读取上游提交的完整 diff，并核对目标版本的相关调用链和状态处理，再比较候选补丁是否提供等效保护。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 上游修复针对栈下未映射地址触发过宽的告警，并非修补此处的越界访问。候选在两个入口使用精确 VMA 查询，消除了误触发 `WARN_ON_ONCE` 的原因，同时继续拒绝未映射地址、不扩展栈；但完全取消了上游有意保留的针对性诊断。([github.com](https://github.com/torvalds/linux/commit/6cd06ab12d1afdab3847e7981f301bd0404aaa5c.patch)) |
+| 语义正确性 | 8 | `vma_lookup()` 与上游辅助函数返回的 VMA／NULL 等效，保留合法映射访问、空洞返回 `-EFAULT`、GUP 部分成功返回页数，以及缺页重试后的重新查询。可观察差异是栈下近距离访问也不再输出诊断。([github.com](https://github.com/torvalds/linux/commit/6cd06ab12d1afdab3847e7981f301bd0404aaa5c.patch)) |
+| 修复完整性 | 6 | 覆盖了上游修改的 `__get_user_pages()` 和 `fixup_user_fault()`，跨 VMA、gate area 回退及重试路径均保留。不过，遗漏了向下增长栈起点以下 64 KiB 内访问的告警、每小时限流和调用栈输出；这使重复发生的潜在栈扩展依赖无法再被发现，不完全满足上游的诊断保留目标。([github.com](https://github.com/torvalds/linux/commit/6cd06ab12d1afdab3847e7981f301bd0404aaa5c.patch)) |
+| 回归安全性 | 8 | 精确查询保持映射边界、权限检查、缺页处理和错误返回行为；向上增长栈配置也与上游直接使用 `vma_lookup()` 的处理一致。已确认的退化集中在诊断可见性，未发现本次修改引入正常访问失败或放行非法访问。([github.com](https://github.com/torvalds/linux/commit/6cd06ab12d1afdab3847e7981f301bd0404aaa5c.patch)) |
+| 并发与资源安全 | 9 | 查询仍处于原有 `mmap_lock` 保护和重试框架内，释放锁后重新进入时会重新查询 VMA；未增加共享状态或资源获取，页引用、设备页映射释放及锁状态处理保持原样，未发现新增竞态、UAF、重复释放或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f8566aa4f1766bb0267b7a0ed89c1d2c4a82ee1a/mm/gup.c)) |
+
+补丁平均分：**7.8 / 10**。计算式：**(8 + 8 + 6 + 8 + 9) ÷ 5 = 7.8**。

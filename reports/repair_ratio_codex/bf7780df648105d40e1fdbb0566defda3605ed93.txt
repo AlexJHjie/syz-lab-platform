@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、回调及缓冲区状态变化，最后按五项指标评分。
+
+已确认候选补丁能在 GSO 的 `__skb_pull()` 前补齐线性区，阻止上游报告的崩溃。上游则在 AF_PACKET 设置网络头偏移前完成这一保护；我正在核对进入 GSO 之前的处理路径，判断延后检查是否遗漏必要场景。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 能消除 GSO 分段处因链路层头未完全线性化而触发的崩溃，但未恢复上游在 AF_PACKET 设置网络头偏移前保证相应字节已进入线性区的不变量；危险状态仍可传播到更早的发送处理路径。([github.com](https://github.com/torvalds/linux/commit/e9d3f80935b6607dcdc5682b00b1d4b28e0a0c5d.patch)) |
+| 语义正确性 | 5 | 新增检查在 GSO 局部具有正确语义：成功后再执行拉取，失败返回错误。但 AF_PACKET 仍可发布超出线性区的网络头偏移，违反后续按该偏移直接拉取链路层头的前提。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/include/linux/skbuff.h)) |
+| 修复完整性 | 3 | 遗漏 GSO 之前的 TC 路径。根据目标版本调用链，出口 mirred 向入口镜像或重定向时，会按网络头与 MAC 头之差调用 `skb_pull_rcsum()`；若线性区仅有 14 字节而偏移为 18 字节，该调用仍会触发 `__skb_pull()` 的 BUG 检查，候选保护尚未执行。此为源码可推导的遗漏，未进行额外重放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/net/core/dev.c)) |
+| 回归安全性 | 8 | 就新增执行路径而言，已有足够线性数据时直接通过，缺少数据时使用标准接口补齐；失败沿现有 GSO 错误路径释放报文。未发现由新增检查导致的正常功能破坏；前述残留漏洞属于修复遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/include/linux/skbuff.h)) |
+| 并发与资源安全 | 7 | 新增操作使用支持克隆缓冲区处理及原子分配的现有接口，检查点没有缓存会因扩容失效的头部指针，失败也未新增释放责任；未发现新的锁、引用计数或生命周期错误。但其资源安全保护仅在进入 GSO 后生效，不能保护前述更早的非法缓冲区状态转换。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/2c5ca23f7414eb2c782f945aa417cfab7b5c88dd/net/core/skbuff.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：**（4 + 5 + 3 + 8 + 7）÷ 5 = 5.4**。

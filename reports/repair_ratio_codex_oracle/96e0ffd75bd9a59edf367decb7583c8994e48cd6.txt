@@ -1,0 +1,11 @@
+我会先读取两份上游提交的完整说明和差异，再核对目标版本的分配、扩容及释放路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 未实现上游对非驻留属性 `data_size`、`valid_size` 不得超过 `alloc_size` 的校验；非法大小仍可进入 inode 状态并影响位图分配。加入 `__GFP_NOWARN` 可抑制告警，但改用 `kvcalloc` 未恢复上述安全不变量。([github.com](https://github.com/torvalds/linux/commit/019d22eb0eb707fc099e6e8fad9b3933236a06d0.patch)) |
+| 语义正确性 | 4 | 正常分配的清零、扩容复制和分配失败返回基本保持；但上游要求在属性解析阶段以 `-EINVAL` 拒绝的损坏元数据，候选仍继续处理，可能随后返回 `-ENOMEM` 或其他错误，未保持损坏输入的拒绝时序和错误语义。([github.com](https://github.com/torvalds/linux/commit/019d22eb0eb707fc099e6e8fad9b3933236a06d0.patch)) |
+| 修复完整性 | 3 | 覆盖了位图初始化的告警抑制，并配套修改扩容和释放；但完全遗漏属性解析层的大小校验，未保护上游涉及的非驻留属性及其后续状态使用路径，尤其没有约束 `valid_size`。位图分配器替换无法提供等效保护。([github.com](https://github.com/torvalds/linux/commit/0d0f659bf713662fabed973f9996b8f23c59ca51.patch)) |
+| 回归安全性 | 4 | 新增 vmalloc 回退，使原本因超过 kmalloc 能力而快速失败的请求，在大小允许时继续尝试大量内存分配和清零。缺少元数据校验时，这会扩大畸形镜像触发的内存压力及处理延迟风险；上游明确选择保留 `kcalloc` 来避免这种资源消耗。([github.com](https://github.com/torvalds/linux/commit/0d0f659bf713662fabed973f9996b8f23c59ca51.patch)) |
+| 并发与资源安全 | 6 | 两处释放均改用 `kvfree`，与新增分配方式匹配；扩容保持先分配再替换，既有写锁保护也未被破坏，未发现新增 UAF、重复释放或锁错误。但未经校验的大小仍可驱动更大规模的内存申请，资源安全存在实质缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/49c13ed0316d55d73f1c81c66a7e2abd743f9ae6/mm/util.c)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(2 + 4 + 3 + 4 + 6) ÷ 5 = 3.8`。

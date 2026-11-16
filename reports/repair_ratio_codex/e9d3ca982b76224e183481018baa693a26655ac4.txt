@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再结合目标内核版本检查扩展 inode、内联数据及失败清理路径，比较候选补丁的实际行为。
+
+已确认一处关键差异：扩展 inode 前可能先将其他 xattr 移到外部块，删除这些条目会使后面的 `system.data` 条目发生位移。候选补丁只加上最终扩展量，无法计入这次位移；上游则在扩展后重新查找条目。我会继续核对后续是否有其他机制修正该偏移。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 直接平移条目时，加上 `isize_diff` 能修正偏移；但若扩展前迁出了位于 `system.data` 之前的其他 xattr，条目压缩已使其前移，候选补丁仍会留下错误偏移。上游重新查找实际条目，能够处理这种情况，候选未完整恢复偏移与实际位置一致的安全不变量。([github.com](https://github.com/torvalds/linux/commit/2b96b4a5d9443ca4cad58b0040be455803c05a42.patch)) |
+| 语义正确性 | 4 | 无条目迁移时，更新时序及扩展量计算正确；发生前置条目删除时，正确偏移应同时计入删除造成的前移量。候选仍返回成功，后续内联目录扩容会直接用错误偏移计算容量，并不会先重新定位条目。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/xattr.c?x=1)) |
+| 修复完整性 | 3 | 遗漏了腾挪空间后成功扩展的必要路径，包括迁出一个或多个前置条目，以及部分迁移后退到最小扩展尺寸并成功的情况。重试只重新计算扩展量，无法补偿已发生的条目位移；上游最终重新查找可覆盖这些成功路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/xattr.c?x=1)) |
+| 回归安全性 | 8 | 未发现独立于上述修复遗漏的新回归：没有扩展需求时直接返回，重试使用实际目标尺寸，新增操作不改变内联状态标志、分配或清理流程。迁移场景残留的问题已在根因和完整性中扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/xattr.c?x=1)) |
+| 并发与资源安全 | 5 | 更新沿用调用者持有的 xattr 写锁，未新增引用计数或释放问题；但锁不能修正错误偏移，后续仍可能误读条目中的长度和位置，保留异常大内存分配及错误内存访问的风险。未确认新增死锁、UAF 或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/ext4/inode.c?x=1)) |
+
+补丁平均分 =（4 + 4 + 3 + 8 + 5）÷ 5 = **4.8 分**。

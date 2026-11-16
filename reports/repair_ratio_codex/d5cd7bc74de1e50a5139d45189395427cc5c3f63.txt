@@ -1,0 +1,10 @@
+我会先读取上游提交的说明和完整 diff，再核对目标基线中的相关调用路径与空指针检查，最后按五项指标评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 已核对上游说明及完整 diff。候选补丁在全部三个受影响位置先执行可处理 NULL 的检查，再通过短路求值避免类型判定函数解引用 NULL，恢复了上游要求的安全不变量。([github.com](https://github.com/torvalds/linux/commit/e4f07120210a1794c1f1ae64d209a2fbc7bd2682.patch)) |
+| 语义正确性 | 10 | 两个检查均无状态副作用；对非空类型，交换顺序保留原有接受、拒绝条件及错误日志，对不存在的类型引用安全返回 `-EINVAL`。后续类型解析、大小检查和成员回调的执行条件保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bed3c0d84e7e25c8e0964d297794f4c215b01f33/kernel/bpf/btf.c)) |
+| 修复完整性 | 10 | 完整覆盖上游修复的数组索引类型、数组元素类型及结构体／联合体成员类型三条路径。核对了解析栈恢复和成员继续遍历流程：恢复时使用的成员已通过此前检查，重复进入数组解析也会重新执行保护，无相关遗漏。([github.com](https://github.com/torvalds/linux/commit/e4f07120210a1794c1f1ae64d209a2fbc7bd2682.patch)) |
+| 回归安全性 | 10 | 对合法类型及原有非法类型的处理结果保持一致，VAR／DATASEC 等禁止引用仍被拒绝；数组大小溢出检查、成员布局检查及解析状态更新均保持原有行为。差异仅使原先崩溃的空引用进入既有错误处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bed3c0d84e7e25c8e0964d297794f4c215b01f33/kernel/bpf/btf.c)) |
+| 并发与资源安全 | 10 | 检查发生在解析期间，失败会沿既有错误链释放验证环境、解析状态数组及 BTF 数据；成功后才初始化对外使用的引用计数。修改不增加共享状态访问或资源操作，经相关生命周期核对，无新增竞态、重复释放或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/bed3c0d84e7e25c8e0964d297794f4c215b01f33/kernel/bpf/btf.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

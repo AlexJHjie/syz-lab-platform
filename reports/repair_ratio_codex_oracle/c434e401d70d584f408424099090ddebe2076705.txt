@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再对照目标版本的调用路径和边界检查，核实候选补丁的修复范围及行为差异。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在移位前拒绝 `0x81–0xf3`，并将 `0xf4–0xff` 转换为明确的 1–12 位移位，消除了该字段造成的负移位及超宽移位，落实上游的范围保护目的。([github.com](https://github.com/torvalds/linux/commit/a3b774342fa752a5290c0de36375289dfcf4a260.patch)) |
+| 语义正确性 | 9 | 非法编码返回 0，虽不同于上游返回 `-EINVAL`，但调用者已有的二次幂检查明确拒绝 0，最终仍返回 `-EINVAL`；合法扩展编码得到确定的扇区数，未发现接口行为错误。([github.com](https://github.com/torvalds/linux/commit/a3b774342fa752a5290c0de36375289dfcf4a260.patch)) |
+| 修复完整性 | 9 | 覆盖直接编码、非法扩展编码及 `0xf4`、`0xff` 两端边界。未增加上游的负返回值检查具有等效依据：0 在簇大小计算和后续状态更新前即被拒绝，继续沿原有失败路径退出。([github.com](https://github.com/torvalds/linux/commit/a3b774342fa752a5290c0de36375289dfcf4a260.patch)) |
+| 回归安全性 | 9 | 保留 `0x00–0x80` 的原有返回行为及调用者校验，扩展编码采用有定义的计算；没有扩大上游允许的编码范围，也没有改变后续挂载检查，未发现本次修改引入的实质回归。([github.com](https://github.com/torvalds/linux/commit/a3b774342fa752a5290c0de36375289dfcf4a260.patch)) |
+| 并发与资源安全 | 9 | 修改仅涉及局部数值解码，不新增共享状态、锁或引用操作。非法值触发退出时仍释放引导扇区缓冲区，随后执行挂载失败清理；未发现新增竞态、重复释放或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b253435746d9a4a701b5f09211b9c14d3370d0da/fs/ntfs3/super.c?raw=1)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过互斥锁阻止查找与最终引用归零、摘除节点交错；候选通过非零条件加引用实现等效保护。现有树自旋锁保证查找及加引用期间对象不会被摘除释放，条件加引用则禁止复活零引用节点，真正消除了根因。([github.com](https://github.com/torvalds/linux/commit/44d807320000db0d0013372ad39b53e12d52f758.patch)) |
+| 语义正确性 | 9 | 存活节点仍正常获得引用；零引用节点返回 NULL，由两个调用者已有的失败分支处理。此时节点已进入最终销毁，拒绝访问与上游等待摘除后查找失败的行为等效；接收路径仍保留原有数据返回语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/net/qrtr/af_qrtr.c)) |
+| 修复完整性 | 9 | 条件加引用覆盖公共查找入口，因此同时保护单播发送与接收后的 RESUME_TX。已核对加引用先成功、最终归零先发生、节点已摘除以及桥接节点多别名场景，均未发现本次修复的遗漏；原有清理流程继续删除全部别名并释放资源。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/net/qrtr/af_qrtr.c)) |
+| 回归安全性 | 9 | 新增失败分支只作用于引用已归零的节点，不拒绝正常存活节点；调用者检查 NULL 后才访问节点，广播路径不受该函数修改影响。未发现新增功能错误或资源耗尽路径；结论基于源码核验及所提供的单次 PoV，尚无更广泛运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/net/qrtr/af_qrtr.c)) |
+| 并发与资源安全 | 9 | 查找与条件加引用持有树自旋锁，析构必须取得同一锁才能摘除节点并随后释放内存。加引用成功则最终释放被推迟，失败则不返回对象；符合 `kref_get_unless_zero()` 的使用契约，且未新增锁序、引用释放或分配操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/net/qrtr/af_qrtr.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

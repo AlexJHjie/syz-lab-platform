@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并对照目标基线中的轮询、完成回调及 bio 生命周期核查候选补丁。
+
+上游修复针对的是同步轮询在无进展后进入睡眠，导致 I/O 挂起或超时；它同时修改了 iomap、块设备直接 I/O 和同步换页读取。候选补丁只增加 bio 引用，仍保留原等待逻辑。我正在核查新增引用在异步完成和提前返回路径上是否正确释放。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游解决的是同步请求使用轮询队列、轮询无进展后又进入睡眠所导致的挂起或超时。候选仅延长 bio 生命周期，仍为同步请求设置轮询标志并保留原等待循环，没有恢复上游要求的完成进展保证。([github.com](https://github.com/torvalds/linux/commit/9650b453a3d4b1b8ed4ea8bcb9b40109608d1faf.patch)) |
+| 语义正确性 | 3 | 合法的同步 HIPRI 直接 I/O 仍可能在 `bio_poll()` 返回零后进入不可中断睡眠，无法可靠完成。增加引用不能替代上游对同步请求忽略轮询提示、采用正常完成等待的语义修正。([github.com](https://github.com/torvalds/linux/commit/9650b453a3d4b1b8ed4ea8bcb9b40109608d1faf.patch)) |
+| 修复完整性 | 2 | iomap 路径本身未实现等效修复；上游同时修复的块设备简单直接 I/O、同步换页读取路径也完全未覆盖，目标基线中的相关轮询及睡眠逻辑仍然存在。([github.com](https://github.com/torvalds/linux/commit/9650b453a3d4b1b8ed4ea8bcb9b40109608d1faf.patch)) |
+| 回归安全性 | 7 | 就新增改动而言，未发现明确的正常功能回归：原有返回值、错误处理及完成回调顺序基本保留，异步完成前保存 bio 指针也避免了随后复用联合体造成的指针破坏。但原有挂起属于修复遗漏，不能据此认定补丁达到上游修复效果。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c5eb0a61238dd6faf37f58c9ce61c9980aaffd7a/fs/iomap/direct-io.c)) |
+| 并发与资源安全 | 7 | 新增引用在提交方直接完成、同步等待完成及异步最终回调路径上均有对应释放；异步读可能释放 dio、异步写会复用联合体，候选均提前保存了待释放指针。基线还限制每个请求至多保存一个轮询 bio，未发现新增的明确引用泄漏或重复释放；但引用保护不能解决完成进展问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c5eb0a61238dd6faf37f58c9ce61c9980aaffd7a/fs/iomap/direct-io.c)) |
+
+补丁平均分：**4.2 / 10**。计算式：**(2 + 3 + 2 + 7 + 7) ÷ 5 = 4.2**。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中相关调用链、错误处理及引用计数，完成后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复避免将缺少 ordered extent 的 bio 交给完成回调；候选补丁通过补齐有效指针，使回调对同一原始 extent、同一失败范围执行完成处理，消除了空指针解引用根因，保护效果等效。([github.com](https://github.com/torvalds/linux/commit/7cad645ebf20d777b2a48750ebd80fd81593b78c.patch)) |
+| 语义正确性 | 9 | 回调使用的偏移、长度和失败状态与上游直接调用一致，并正确恢复 iomap 私有指针、传递错误及完成 bio。相较上游会额外输出已有的失败告警，未发现实质性接口或状态语义错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/inode.c?x=1)) |
+| 修复完整性 | 9 | 统一覆盖 extent map 拆分失败、ordered extent 分配失败及校验失败。失败前原始 ordered extent 未被拆改；失败 bio 的字节记账与 iomap_end 对未提交尾部的取消处理衔接，未发现遗漏或重复完成。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/inode.c?x=1)) |
+| 回归安全性 | 9 | 修改仅作用于提取失败分支，正常读写及成功拆分行为保留；失败时仍停止提交并经原有流程释放 bio 和页面。未发现新增功能错误或资源耗尽路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/inode.c?x=1)) |
+| 并发与资源安全 | 9 | 此分支直接调用完成回调，不经过会额外释放 ordered 引用的通用包装，因此借用 dio_data 持有的引用无需增计数。字节记账仍受原有锁保护，完成工作取得独立引用，iomap_end 最后释放调用方引用，未发现 UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/bio.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、回调及 inode 释放流程。
+
+候选补丁确实能通过移除 `release_folio` 回调阻断已报告的释放路径。我正在核对额外 inode 引用和并发页回收的情况，确认切换回调是否也能保证旧回调结束后才释放树对象。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 切换 `a_ops` 能阻止后续页释放再次调用依赖树对象的回调，确实修复了串行触发路径。但上游通过提前释放 inode 引用，保证最终驱逐在树释放前完成；候选未建立同等生命周期保证，仍存在并发 UAF 窗口。([github.com](https://github.com/torvalds/linux/commit/07db5e247ab5858439b14dd7cc1fe538b9efcf32.patch)) |
+| 语义正确性 | 6 | 节点清理后采用普通回调表，后续页释放可退回缓冲区清理，串行语义成立；但替换回调表并不保证旧回调已经退出，因此不能完整满足“回调使用期间树对象有效”的契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/830b3c68c1fb1e9176028d02ef86f3cf76aa2476/fs/hfsplus/inode.c)) |
+| 修复完整性 | 5 | 公共关闭函数中的修改覆盖三类 B 树，挂载失败路径原有的提前 `iput` 顺序也得以保留。但遗漏了隐藏目录与 B 树 inode 共用对象、仍持额外引用时，旧页回收回调与关闭过程交错执行的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/830b3c68c1fb1e9176028d02ef86f3cf76aa2476/fs/hfsplus/btree.c)) |
+| 回归安全性 | 7 | 修改发生在节点清理后，未改变正常挂载和树操作路径；未发现可确认的新增正常功能错误或泄漏。普通回调表沿用了相同的基本读写、失效操作，但其使用范围扩大到正常关闭过程，安全性仍受上述并发缺口限制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/830b3c68c1fb1e9176028d02ef86f3cf76aa2476/fs/hfsplus/btree.c)) |
+| 并发与资源安全 | 4 | 源码可推导出残留竞态：页回收已进入旧回调并取得树指针后，关闭线程切换 `a_ops`；若额外 inode 引用使本次 `iput` 不触发最终驱逐，便可直接释放树，旧回调随后访问已释放内存。候选没有等待这些回调结束；上游提前释放额外引用，使最终截断及其页锁同步发生在释放树之前。此为静态分析结论，并非已重放验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/830b3c68c1fb1e9176028d02ef86f3cf76aa2476/fs/hfsplus/inode.c)) |
+
+补丁平均分：**5.6 / 10**。计算式：`(6 + 6 + 5 + 7 + 4) ÷ 5 = 5.6`。

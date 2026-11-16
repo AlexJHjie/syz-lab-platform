@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用链及错误处理，判断候选补丁是否提供等效保护。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在访问 `endpoint[1]` 前检查端点数量，覆盖零端点和单端点情况，恢复与上游相同的数组访问边界约束，真正消除本次越界读根因。([github.com](https://github.com/torvalds/linux/commit/fc3ef2e3297b3c0e2006b5d7b3d66965e3392036.patch)) |
+| 语义正确性 | 8 | 保留辅助函数提前返回、调用者继续提交型号查询请求的行为，与上游一致；但省略了上游明确增加的端点数量异常日志，使异常设备的诊断信息减少。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc3ef2e3297b3c0e2006b5d7b3d66965e3392036/drivers/hid/hid-thrustmaster.c)) |
+| 修复完整性 | 9 | 覆盖上游保护的唯一危险访问及其后续发送路径。将检查移至分配之前，使异常端点路径无需释放缓冲区，等效实现上游“释放后返回”的资源处理；正常发送、分配失败及发送失败路径仍完整。([github.com](https://github.com/torvalds/linux/commit/fc3ef2e3297b3c0e2006b5d7b3d66965e3392036.patch)) |
+| 回归安全性 | 9 | 对端点数量至少为二的设备，原有初始化消息、顺序和错误处理保持一致；端点不足时跳过发送也与上游一致。除诊断日志缺失外，源码比较未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c5d9ae265b105d9a67575fb67bd4650a6fc08e25/drivers/hid/hid-thrustmaster.c)) |
+| 并发与资源安全 | 9 | 新增返回发生在缓冲区分配之前，不产生泄漏或重复释放；成功和发送失败分支仍释放缓冲区。未新增共享状态、异步任务或引用关系，也未改变原有 URB 回调与移除清理流程，未发现新增生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c5d9ae265b105d9a67575fb67bd4650a6fc08e25/drivers/hid/hid-thrustmaster.c)) |
+
+补丁平均分：**8.8 / 10**。计算式：`(9 + 8 + 9 + 9 + 9) ÷ 5 = 8.8`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的调用链、错误处理及引用计数核查候选补丁。
+
+已确认候选补丁新增的引用会在完成回调后释放，错误状态和完成范围也与上游一致。正在核查分割失败后的剩余区间清理，确认不会重复完成或遗漏资源回收。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复针对提取失败后 `bbio->ordered` 未设置却进入完成回调的问题。候选补丁先绑定仍有效的原 ordered extent，再通过标准完成入口处理错误，恢复回调所需不变量，与上游直接完成失败区间的方案实质等效。([github.com](https://github.com/torvalds/linux/commit/7cad645ebf20d777b2a48750ebd80fd81593b78c.patch)) |
+| 语义正确性 | 9 | 错误状态、文件偏移、完成字节数及失败标记与上游一致；回调恢复 iomap 私有指针后传递错误并完成 bio。额外产生一条原有错误告警，未发现返回值或完成顺序上的实质错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/inode.c)) |
+| 修复完整性 | 9 | 覆盖提取函数的所有错误出口，包括 extent map 分割失败和 ordered extent 分配失败；失败返回前原 ordered extent 尚未被裁切。当前 bio 的失败记账与 `iomap_end` 对未提交尾部的清理相互衔接，多 bio 场景未发现重复完成或遗漏清理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/inode.c)) |
+| 回归安全性 | 9 | 修改仅作用于提取失败分支，成功提交路径保持原有行为。新增完成路径使用已初始化的回调和私有数据，继续沿既有错误清理流程回收映射及预留空间，未发现相关功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/inode.c)) |
+| 并发与资源安全 | 9 | 新增引用由标准完成入口在回调返回后配对释放；该入口提前保存 ordered 指针，因此 iomap 回调释放 bio 后不会再次访问 bio。原有调用者引用及完成工作引用继续保护对象，记账仍受 ordered tree 锁保护，未发现新增竞态、UAF、重复释放或泄漏。([github.com](https://github.com/torvalds/linux/blob/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/fs/btrfs/bio.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

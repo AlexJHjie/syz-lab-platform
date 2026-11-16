@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再核对目标版本中 IV 的构造、解密调用及相关资源生命周期，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 根因是将 CCM 算法的 16 字节 IV 工作区长度误作仅分配 12 字节的接收 nonce 长度。候选补丁按实际分配使用 `salt_size + iv_size`，与上游修复语义完全等效，消除了越界读取及偏移复制导致的目标越界写入。([github.com](https://github.com/torvalds/linux/commit/9381fe8c849cfbe50245ac01fc077554f6eaa0e2.patch)) |
+| 语义正确性 | 10 | 两个长度字段相加顺序不影响结果；CCM 保留首字节控制值并复制完整 nonce，尾部计数器由算法初始化。GCM、ChaCha20 的 nonce 长度及 TLS 1.2 显式 IV 路径均保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?review=1)) |
+| 修复完整性 | 10 | 修改位于共用解密入口，覆盖普通接收、零拷贝、原地解密及 `decrypt_skb()` 调用，包含 TLS 1.3 的 AES／SM4 CCM 场景；与上游不存在必要路径遗漏，序号推进和失败清理逻辑保持原有行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?review=1)) |
+| 回归安全性 | 10 | 复制长度与初始化时的源缓冲区分配长度严格一致，目标仍按算法所需长度分配；结合 CCM 尾部初始化及其他密码套件的长度定义，未引入 nonce 截断、认证语义变化或新增资源消耗。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?review=1)) |
+| 并发与资源安全 | 10 | 修复恢复了源、目标访问边界；每次请求的 IV 仍保存在请求所属内存中，同步释放及异步回调释放机制保持完整，锁、待处理计数与共享状态更新均未改变，未发现本次修改引入的竞态或生命周期缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ddec8ed2d4905d0967ce2ec432e440e582aa52c6/net/tls/tls_sw.c?review=1)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

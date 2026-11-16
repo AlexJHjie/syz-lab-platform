@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再对照目标基线中的指令替换、子程序边界调整及调用路径核查候选补丁。
+已读到上游完整补丁：候选补丁包含相同的运行时代码修正，但未附带上游新增的回归测试。目标基线的部分源码读取超时，我会继续通过镜像核查调用链和失败处理，确认入口边界修正的影响。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 恢复了上游要求的安全不变量：子程序首条指令展开时，入口仍指向替换序列首条指令，仅后续子程序边界随之移动，消除了入口被错误后移的根因。([github.com](https://github.com/torvalds/linux/commit/afd594240806acc138cf696c09f2f4829d55d02f.patch)) |
+| 语义正确性 | 9 | 修正后的入口位置与底层指令替换、前后向调用偏移调整一致，保证 JIT 子程序查找、切分及解释器调用栈深度查询使用正确边界；单指令替换行为也保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/core.c)) |
+| 修复完整性 | 9 | 修正位于公共调整函数，覆盖上下文转换、序言插入及其他指令展开；连续多次改写时仍按当前边界更新，末尾虚拟子程序也继续正确移动。运行时保护与上游等效，但缺少上游新增的回归测试。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/verifier.c)) |
+| 回归安全性 | 9 | 改动仅纠正入口恰好等于改写位置的边界情况，保留此前入口不动、后续入口按增量移动的正常行为，并维持 JIT 失败后恢复调用指令及解释执行的处理逻辑。未发现本次修改引入的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/verifier.c)) |
+| 并发与资源安全 | 9 | 边界更新发生在验证器锁保护的加载流程中，且位于指令替换和辅助数据调整成功之后；未新增分配、引用或释放操作，保留既有 JIT 失败清理路径。源码核查未发现新增竞态或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/verifier.c)) |
+
+补丁平均分：**9.2 / 10**。计算式：**(10 + 9 + 9 + 9 + 9) ÷ 5 = 9.2**。

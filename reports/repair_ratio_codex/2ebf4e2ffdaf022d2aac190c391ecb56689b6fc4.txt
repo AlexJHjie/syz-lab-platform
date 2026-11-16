@@ -1,0 +1,11 @@
+我会读取两份上游提交的说明和完整 diff，再核对目标基线中的目录读取、查找及名称处理路径后评分。
+
+| 指标 | 分数 | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 根因是跨块 CS0 名称最长为 255 字节，而拼接缓冲区仅申请 254 字节。候选将查找和目录读取两处缓冲区均扩大至 255 字节，覆盖两段复制的总长度上限，与上游 c8af247 恢复相同的容量不变量。([github.com](https://github.com/torvalds/linux/commit/c8af247de385ce49afabc3bf1cf4fd455c94bfe8)) |
+| 语义正确性 | 9 | 保留原始名称拼接、字符集转换、名称匹配和返回值契约；转换后名称仍使用独立的 254 字节缓冲区及对应输出长度限制，未混淆磁盘编码长度与输出名称长度。隐藏、删除及父目录项的处理语义保持一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/udf/namei.c)) |
+| 修复完整性 | 9 | 公共查找函数的修改覆盖 lookup、unlink、rmdir、rename 等调用，包括重复查找；另修复 readdir 中相同的跨块拼接问题。1c80afa 仅新增尚未接入调用者的迭代器查找函数，其跨块名称存储同为 255 字节；未移植该重构不构成本次容量漏洞的修复遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/udf/namei.c)) |
+| 回归安全性 | 9 | 改动只扩大临时缓冲区容量，保留合法名称处理、目录位置更新、过滤和错误处理路径；未发现由此次修改引入的功能或兼容性缺陷。现有验证仍以源码核对及所述单次 PoV 重放为限。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/udf/namei.c)) |
+| 并发与资源安全 | 9 | 临时缓冲区属于单次调用，循环内复用，退出时统一释放；分配失败仍进入原有清理路径，成功查找时的 buffer_head 所有权也保持原契约。扩大容量消除了对应越界写，未发现新增共享状态、引用计数或释放时序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a6afa4199d3d038fbfdff5511f7523b0e30cb774/fs/udf/namei.c)) |
+
+补丁平均分：**9.2 / 10**，计算式：**(10 + 9 + 9 + 9 + 9) ÷ 5 = 9.2**。

@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并对照目标版本的调用与清理路径，核实候选补丁是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：钩子集合不匹配时必须返回失败。显式设置 `ret = -EINVAL`，消除拒绝替换后仍返回成功、导致调用者跳过内存释放的根因。([github.com](https://github.com/torvalds/linux/commit/62ce44c4fff947eebdf10bb582267e686e6835c9.patch)) |
+| 语义正确性 | 10 | 不匹配时在发布新表、调整表模块引用及读取旧计数器之前拒绝操作，保留旧表并向调用者返回正确错误码；合法替换的返回值和状态转换保持原有语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3245cb65fd91cd514801bf91f5a3066d562f0ac4/net/bridge/netfilter/ebtables.c?raw=true)) |
+| 修复完整性 | 10 | 已核对原生与兼容替换入口，两者均调用该公共函数，且均在非零返回时释放新表及规则内存；有无计数器、是否分配用户链栈以及重复失败请求均得到等效清理，未遗漏上游涉及的必要路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3245cb65fd91cd514801bf91f5a3066d562f0ac4/net/bridge/netfilter/ebtables.c?raw=true)) |
+| 回归安全性 | 10 | 修改仅纠正既有拒绝分支的错误返回，合法钩子集合、计数器校验、成功替换及计数器回传路径均不受影响；不存在新增分配或额外执行路径，源码核对未发现相关功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3245cb65fd91cd514801bf91f5a3066d562f0ac4/net/bridge/netfilter/ebtables.c?raw=true)) |
+| 并发与资源安全 | 10 | 保留互斥锁下校验、解锁后销毁未发布规则的顺序；扩展销毁回调、模块引用释放、链栈与临时计数器清理继续执行，随后由调用者释放剩余内存，修复泄漏且未引入重复释放或共享表生命周期变化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3245cb65fd91cd514801bf91f5a3066d562f0ac4/net/bridge/netfilter/ebtables.c?raw=true)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

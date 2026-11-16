@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的关闭、上电及相关调用路径，最后按五项指标评分。
+
+候选补丁能避开上电工作等待自身的死锁，并把其他调用者的取消操作移到 `req_lock` 之前。但它在注销流程中等待上电工作的时机比上游晚；我会继续核对这是否会与资源释放并发。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | `current_work()` 判断能避免上电工作同步取消自身；其他调用者在获取 `req_lock` 前取消上电工作，也消除了持锁等待上电工作的死锁。核心死锁修复有效，但未实现上游全部生命周期保护。([github.com](https://github.com/torvalds/linux/commit/e36bea6e78ab2b6c9c7396972fee231eae551cfc.patch)) |
+| 语义正确性 | 6 | 常规关闭的返回值和主体清理逻辑保持不变，但注销时仍先执行 `msft_unregister()`，到 `hci_dev_do_close()` 才等待上电工作结束，未满足上游确立的先停止使用者、再释放资源的顺序。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9d004b2f4fea97cde123e7f1939b80e77bf2e695/net/bluetooth/hci_core.c)) |
+| 修复完整性 | 4 | 覆盖了上电失败回退和常规关闭的关键死锁路径；但遗漏上游在 `hci_unregister_dev()` 中、`hci_cmd_sync_clear()` 之前增加的取消操作。后续关闭中的取消不能等效保护此前已经执行的清理。([github.com](https://github.com/torvalds/linux/commit/e36bea6e78ab2b6c9c7396972fee231eae551cfc.patch)) |
+| 回归安全性 | 7 | 已核对的正常关闭、重复关闭及直接调用同步关闭的路径中，未发现独立新增的功能回归；有序请求队列仍提供串行化。不过，不能将常规路径正确视为具备上游的注销安全保证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9d004b2f4fea97cde123e7f1939b80e77bf2e695/net/bluetooth/hci_core.c)) |
+| 并发与资源安全 | 2 | 存在可由源码确认的危险交错：上电流程在 `msft_do_open()` 中保存 `msft_data` 并等待命令时，注销线程可先释放该对象；上电恢复后会继续访问它，失败分支还可能再次释放。候选补丁的等待位置过晚，未排除 UAF／重复释放，而上游的提前取消能够保护这一交错。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9d004b2f4fea97cde123e7f1939b80e77bf2e695/net/bluetooth/hci_sync.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：`(8 + 6 + 4 + 7 + 2) ÷ 5 = 5.4`。

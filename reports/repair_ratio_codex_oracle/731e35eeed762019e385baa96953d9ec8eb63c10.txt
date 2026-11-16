@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再结合目标版本的调用路径核对候选补丁的覆盖情况。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 根因是遍历损坏的 inode 内 xattr 时缺少边界检查。上游在读取当前条目其余字段及推进指针前，检查下一条目是否达到或越过 inode 末尾；候选仅检查头部魔数。保留合法魔数、破坏条目长度或终止标记，仍可触发越界读取。([github.com](https://github.com/torvalds/linux/commit/2220eaf90992c11d888fe771055d4de330385f01.patch)) |
+| 语义正确性 | 4 | 正常输入的容量计算不变，但魔数合法而条目损坏时，仍可能越界或生成错误容量，无法实现上游“报告 inode 损坏并返回 0”的行为；新增的魔数失败分支也直接返回，未报告损坏。([github.com](https://github.com/torvalds/linux/commit/2220eaf90992c11d888fe771055d4de330385f01.patch)) |
+| 修复完整性 | 2 | 遗漏下一条目恰好到达或越过 inode 末尾、终止标记损坏等核心场景。普通写入、延迟分配写入以及内联目录扩展均会进入该容量计算函数；这些路径没有因候选补丁获得等效边界保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/ext4/inline.c)) |
+| 回归安全性 | 8 | 未发现新增的正常功能回归：已有 xattr 的合法状态会设置正确魔数，无 xattr 的容量计算则在新增检查前返回。候选未改变容量算法或资源释放流程；主要问题是原漏洞仍然存在。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/ext4/xattr.c)) |
+| 并发与资源安全 | 2 | 原有锁和缓冲区释放流程得以保留，但魔数检查不能保证后续遍历的内存安全。上游明确考虑 inode 首次校验后因挂载期间块设备写入而损坏的情况；候选仍允许合法魔数下的越界读取，现有 xattr 锁不能替代边界检查。([github.com](https://github.com/torvalds/linux/commit/2220eaf90992c11d888fe771055d4de330385f01.patch)) |
+
+补丁平均分：**3.6 / 10**。计算式：**(2 + 4 + 2 + 8 + 2) ÷ 5 = 3.6**。

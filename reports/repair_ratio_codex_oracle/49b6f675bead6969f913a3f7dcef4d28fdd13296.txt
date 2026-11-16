@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径、锁状态及清理过程，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复的是释放 `mmap_lock` 后执行布局校验的竞态。候选删除该次校验，但目标版本的 `remove_mt()` 在锁仍持有时已无条件执行相同的 `validate_mm()`，因此保留了安全校验并消除了本次无锁访问，具有等效保护。([github.com](https://github.com/torvalds/linux/commit/ae80b404198434e49e903dc3b1ba83e2c7bb3ee2.patch)) |
+| 语义正确性 | 9 | 保留的校验发生在 VMA 释放及内存记账完成之后；其后的 `__mt_destroy()` 仅清理临时分离树，不改变被校验的地址空间布局。删除重复校验不改变返回值、映射结果或成功时按需解锁的契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+| 修复完整性 | 9 | `unlock=true` 时在降级后的读锁内校验，`unlock=false` 时在写锁内校验；两类成功路径均经过 `remove_mt()`。分割、收集、userfaultfd 准备及清树失败路径仍保留原有回滚与持锁返回行为，未发现相对上游新增的必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+| 回归安全性 | 9 | 没有取消此次解除映射后的实际一致性检查，仅移除重复且可能无锁的检查。调试配置下仍检查树结构、VMA 边界和映射数量；非调试配置下该调用原本为空操作，未发现相关功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+| 并发与资源安全 | 9 | 候选消除了本次解锁后的树遍历；保留校验期间仍持有 `mmap_lock`。VMA 关闭回调、文件和策略引用释放、页表清理及临时树销毁顺序均未改变，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

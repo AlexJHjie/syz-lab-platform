@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并检查目标基线中 inode 回收与 B 树关闭的调用链，再评价候选补丁的覆盖范围和资源安全性。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 候选补丁实现了上游要求的生命周期顺序：先释放 `alloc_file`、`hidden_dir` 的 inode 引用，再关闭全部 B 树，使 inode 最后一次释放所触发的写回及内存回收期间，相关树仍然有效，消除了本次释放后使用的根因。([github.com](https://github.com/torvalds/linux/commit/07db5e247ab5858439b14dd7cc1fe538b9efcf32.patch)) |
+| 语义正确性 | 10 | 目标基线在调用 `put_super` 前已清除 `SB_ACTIVE`，最后一次 `iput` 可以同步执行写回和驱逐。调整后的顺序保留这些操作所需的元数据依赖，且保持原有最终同步、各对象释放次数及 B 树之间的关闭顺序，符合卸载契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/830b3c68c1fb1e9176028d02ef86f3cf76aa2476/fs/super.c)) |
+| 修复完整性 | 10 | 两个 inode 均移至三棵 B 树关闭之前，完整覆盖上游修复要求；只读卸载同样执行该顺序，隐藏目录为空时 `iput(NULL)` 安全，属性树为空时关闭操作安全。挂载失败回滚原本已先释放相关 inode、再关闭树，无需额外修改。([github.com](https://github.com/torvalds/linux/commit/07db5e247ab5858439b14dd7cc1fe538b9efcf32.patch)) |
+| 回归安全性 | 9 | 本次调整保留延迟同步任务的同步取消和卸载前写回，并维持原有引用释放及清理操作；结合目标基线调用链，未发现相关功能或兼容性回归。现有动态验证仅为一次 PoV 重放，尚不足以充分验证不同挂载状态及内存压力下的运行表现。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/830b3c68c1fb1e9176028d02ef86f3cf76aa2476/fs/hfsplus/super.c)) |
+| 并发与资源安全 | 10 | 在 inode 释放可能触发的回收完成前保留 B 树及其节点资源，恢复了 `release_folio` 访问树结构所需的生命周期约束；既有任务取消、inode 写回等待和引用计数机制继续生效，未增加锁依赖、额外引用或重复释放路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/830b3c68c1fb1e9176028d02ef86f3cf76aa2476/fs/hfsplus/inode.c)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

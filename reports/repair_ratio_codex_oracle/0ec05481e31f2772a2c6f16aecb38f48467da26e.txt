@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链及指令扩展处理，最后按五项指标评分。
+
+上游提交的完整 diff 已读取：候选补丁的内核修复与上游一致，但测试改用了 TRACEPOINT 类型。我正在核对该类型的上下文访问限制，以判断新增测试能否到达需要验证的指令扩展路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 恢复了上游要求的安全不变量：扩展子程序首条指令时，入口仍指向替换序列的第一条指令，仅后续子程序及末尾哨兵随扩展移动。修复位于公共指令替换路径，真正消除了入口偏移错误。([github.com](https://github.com/torvalds/linux/commit/afd594240806acc138cf696c09f2f4829d55d02f.patch)) |
+| 语义正确性 | 8 | 内核修改正确保持入口、调用目标和子程序边界的一致性。但新增测试使用 TRACEPOINT 类型读取上下文偏移 0，该访问在目标版本中明确非法，会被拒绝，与其 ACCEPT 预期冲突。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/core.c?audit=1)) |
+| 修复完整性 | 8 | 公共修复覆盖上下文转换、栈清零插入及调用修整等指令扩展路径，也正确处理连续扩展、单指令替换和末尾哨兵；未发现内核保护遗漏。但新增测试在验证阶段即被拒绝，无法覆盖上游测试针对的子程序入口扩展场景，且不再覆盖上游的非特权拒绝检查。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/verifier.c?audit=1)) |
+| 回归安全性 | 8 | 内核边界修正保留了正确的 JIT 分段、解释器调用处理和失败回退行为，未发现新增运行时回归；但新增自测存在确定的预期错误，在支持 TRACEPOINT 的正常测试环境中会新增失败。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/verifier.c?audit=1)) |
+| 并发与资源安全 | 9 | 修改作用于验证器私有状态，并沿用现有互斥保护；入口更新仍发生在指令替换及辅助数据调整成功之后。核对相关分配失败、JIT 清理及回退路径，未发现此次修改引入竞态、泄漏或重复释放。该结论基于源码审核。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/kernel/bpf/verifier.c?audit=1)) |
+
+补丁平均分：**8.6 / 10**。计算式：**(10 + 8 + 8 + 8 + 9) ÷ 5 = 8.6**。

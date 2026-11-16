@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用路径及状态处理，最后按要求给出评分表和平均分。
+
+目标基线的 fbcon 已有字体缓冲区大小检查，候选补丁让同尺寸请求也能进入该检查。但 `resize_screen()` 在 `KD_GRAPHICS` 状态下会跳过驱动回调并返回成功；我会继续核对字体数据的使用路径和失败回滚，确认这是否仍会留下不安全状态。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游禁止 `VT_RESIZEX` 直接改写字体高度和扫描线数，消除字体元数据与实际分配大小不一致的根因。候选仅使同尺寸请求进入回调；`KD_GRAPHICS` 下仍跳过回调并返回成功，错误字体高度得以保留，未恢复安全不变量。([github.com](https://github.com/torvalds/linux/commit/988d0763361bb65690d60e2bc53a6b72777040c3.patch)) |
+| 语义正确性 | 3 | 文本模式下，候选可利用基线已有的 fbcon 大小检查拒绝部分非法修改，并由调用者恢复字段。但仍保留上游删除的额外参数推导、校验和直接修改行为；图形模式下未经验证的修改仍被视为成功，与上游要求的状态及返回值语义存在实质差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/171d4ff79f965c1f164705ef0aaea102a6ad238b/drivers/video/fbdev/core/fbcon.c?review=1)) |
+| 修复完整性 | 3 | 补上了“尺寸不变而跳过检查”的路径，但保护依赖驱动回调及其内部条件：图形模式不执行检查，fbcon 的字体大小检查也仅针对具有大小元数据的用户字体。未等效覆盖上游对所有控制台禁止此类字段改写的保护，也未实现上游整轮持锁和继续处理后续控制台的行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/171d4ff79f965c1f164705ef0aaea102a6ad238b/drivers/tty/vt/vt.c?review=1)) |
+| 回归安全性 | 7 | 新增调用沿用原有锁和回调接口，未确认新增泄漏、重复释放或死锁。不过影响范围包含普通 `VT_RESIZE` 的同尺寸请求，使原先直接成功的操作也可能进行显示模式处理或返回驱动错误；现有证据不足以充分验证各后端的兼容性。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/171d4ff79f965c1f164705ef0aaea102a6ad238b/drivers/tty/vt/vt_ioctl.c)) |
+| 并发与资源安全 | 2 | 新分支本身没有新增分配，但图形模式可保留超过实际字体缓冲区容量的高度；恢复文本模式后，字体读取和绘制仍依据该高度计算访问范围，越界读取条件仍存在。已有控制台锁不能弥补这一资源边界错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/171d4ff79f965c1f164705ef0aaea102a6ad238b/drivers/tty/vt/vt.c?review=1)) |
+
+补丁平均分：**3.4 / 10**。计算式：`(2 + 3 + 3 + 7 + 2) ÷ 5 = 3.4`。

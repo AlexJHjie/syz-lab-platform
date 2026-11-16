@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用路径、边界条件和资源处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复针对跳过所有延迟分配 extent 后，记录数为零却访问 `out[-1]` 的越界写。候选补丁在同一写入点检查记录数，恢复“存在输出记录才设置末项标志”的安全不变量，与上游等效。([github.com](https://github.com/torvalds/linux/commit/1bba82fe1afac69c85c1f5ea137c8e73de3c8032.patch)) |
+| 语义正确性 | 10 | 基线将 `bmv_entries` 初始化为零，仅在实际输出记录时递增，且受输出容量限制，不会成为负数。因此候选的非零判断与上游的 `> 0` 在可达状态下等价；有记录时仍按原顺序设置 `BMV_OF_LAST`，无记录时不伪造输出。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/fs/xfs/xfs_bmap_util.c?raw=1)) |
+| 修复完整性 | 10 | 保护覆盖所有到达 extent 遍历末尾的零记录场景，包括连续跳过延迟分配记录、同时禁止输出空洞的情况；已有记录、尾部空洞、容量耗尽及错误退出路径均保留上游行为，没有遗漏上游的必要修改。([github.com](https://github.com/torvalds/linux/blob/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/fs/xfs/xfs_bmap_util.c)) |
+| 回归安全性 | 10 | 修改仅在零记录时取消非法写入，正常记录内容、延迟分配过滤、尾部空洞生成、返回值及用户空间复制流程均保持原有语义；原生和兼容 ioctl 最终使用同一受保护路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/58390c8ce1bddb6c623f62e7ed36383e7fa5c02f/fs/xfs/xfs_bmap_util.c?raw=1)) |
+| 并发与资源安全 | 10 | 刷盘后并发写缺页仍可能产生延迟分配记录，但即使这些记录全部被跳过，也不再导致越界写。计数和输出缓冲区属于本次调用，检查与使用之间没有新增共享状态竞态；既有锁释放和缓冲区错误清理路径完整保留。([github.com](https://github.com/torvalds/linux/commit/1bba82fe1afac69c85c1f5ea137c8e73de3c8032.patch)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

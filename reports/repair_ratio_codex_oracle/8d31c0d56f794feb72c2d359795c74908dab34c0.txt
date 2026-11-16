@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中的调用路径、长度检查和后续位图操作，最后按五项指标评分。
+
+候选补丁能通过 64 位计算消除长度回绕，并在后续扫描 VALUE 或 MASK 前拒绝触发漏洞的输入。它与上游的主要差异是没有在公共解析策略中设置 S16_MAX 上限；我正在核对这一差异对其他格式和调用路径的实际影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 64 位加法消除了向上取整时的整数回绕。对任意 u32 位数，所得字数及其乘以 4 的结果均不会溢出；原漏洞输入因此无法通过 VALUE 长度检查，也无法进入后续越界扫描，属于根因修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2eee25858f246051b49c42c411629c78513e2a8/include/linux/kernel.h)) |
+| 语义正确性 | 8 | 合法紧凑位图的长度计算和更新顺序保持正确。但未实现上游统一的 S16_MAX 限制：携带超限 SIZE 的详细格式仍可能成功，原漏洞输入则返回长度错误，而非上游的范围错误，输入接受范围和错误语义存在差异。([github.com](https://github.com/torvalds/linux/commit/e34f1753eebc428c312527662eb1b529cf260240.patch)) |
+| 修复完整性 | 8 | 公共检查同时保护 NOMASK 的 VALUE 路径和带掩码的 MASK 路径，普通位图包装器也汇入该检查；未发现原越界读的遗漏入口。但公共解析策略和格式识别函数仍未获得上游的统一大小约束，保护范围未完全对齐；详细格式本身不依据 SIZE 扫描，不能据此认定原漏洞仍存在。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2eee25858f246051b49c42c411629c78513e2a8/net/ethtool/bitset.c)) |
+| 回归安全性 | 9 | 对原先不溢出的输入，计算结果保持一致；非法紧凑输入在位图修改及驱动设置回调前失败。DEBUG、WoL 和链路模式设置路径仍沿既有错误清理分支退出，未发现本次修改引入的正常功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2eee25858f246051b49c42c411629c78513e2a8/net/ethtool/bitset.c)) |
+| 并发与资源安全 | 9 | 修改仅涉及局部算术，未改变锁、引用或内存所有权；长度验证先于 VALUE/MASK 扫描及位图更新，阻止原先的大范围越界读取。包装器的临时内存释放及调用者的锁、操作完成和设备引用清理顺序保持原状，未发现新增竞态或资源泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d2eee25858f246051b49c42c411629c78513e2a8/net/ethtool/bitset.c)) |
+
+补丁平均分：**8.6 / 10**。计算式：**(9 + 8 + 8 + 9 + 9) ÷ 5 = 8.6**。

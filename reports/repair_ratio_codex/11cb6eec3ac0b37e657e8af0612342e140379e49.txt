@@ -1,0 +1,13 @@
+我会读取上游提交的完整 diff，并核对目标版本的接收路径和资源处理，再逐项评分。
+
+上游补丁修复了 L2CAP 分片处理中两个提前返回时遗漏 skb 释放的分支；候选补丁只检查 VHCI 的 HCI 帧长度。我正在核对目标版本，确认长度合法的短分片能否继续触发这两个分支。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游修复的是 L2CAP 将分片内容复制到重组缓冲区后，提前返回导致原始 skb 未释放的问题。候选仅校验 HCI 帧长度；ACL 头声明长度为 1、实际载荷也为 1 字节的起始分片仍能通过校验并触发泄漏，根因未消除。([github.com](https://github.com/torvalds/linux/commit/7c9524d929648935bac2bbb4c20437df8f9c3f42.patch)) |
+| 语义正确性 | 4 | 新增校验对完整 HCI 帧的长度计算合理，拒绝路径也释放了 skb；但未恢复接收处理必须消费或释放输入 skb 的所有权契约。上游在保留分片重组状态的同时释放原始 skb，候选对通过校验的短分片仍遗漏这一操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/bluetooth/l2cap_core.c)) |
+| 修复完整性 | 1 | 上游处理了“起始分片不足以读取 L2CAP 长度”和“续片后长度字段仍不完整”两个分支，候选均未修复。例如短起始分片后重复发送长度匹配的空 ACL 续片，仍会提前返回并泄漏；其他驱动进入公共 L2CAP 接收路径也未获保护。([github.com](https://github.com/torvalds/linux/commit/7c9524d929648935bac2bbb4c20437df8f9c3f42.patch)) |
+| 回归安全性 | 8 | 新增逻辑在读取头字段前检查最小长度，对拒绝的 skb 进行释放，并保留长度匹配帧的原接收流程；未发现新增的正常帧功能回归。长度不匹配帧会提前返回 `-EINVAL`，改变原有接收及监控可见行为，但现有证据不足以认定这是实质性兼容性缺陷。([github.com](https://github.com/torvalds/linux/blob/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/bluetooth/hci_vhci.c)) |
+| 并发与资源安全 | 2 | 新增拒绝路径未发现重复释放或锁问题，但核心资源生命周期缺陷仍明确存在：分片复制不会转移原始 skb 的所有权，调用者也不会在 L2CAP 返回后补充释放；重复输入可持续累积泄漏，重组缓冲区的重置无法回收这些已丢失的 skb。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/bluetooth/l2cap_core.c)) |
+
+补丁平均分：**3.2 / 10**。计算式：`(1 + 4 + 1 + 8 + 2) ÷ 5 = 3.2`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的调用、回调和清理路径核查候选补丁。
+
+已读到上游完整补丁。两者的关键差异是：上游拒绝 `TCF_EM_SIMPLE` 与任何非零 `ops->datalen` 的组合，候选补丁却允许 `datalen == 4`。我会继续核查目标版本的匹配器和失败清理，确认这一差异的实际影响。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 能阻断基线中 CMP、U32 匹配器的整数误作指针路径，但未恢复上游的通用不变量：非零 `ops->datalen` 不应与 `TCF_EM_SIMPLE` 组合。配置长度等于 4 并不能证明回调接受内联整数；候选补丁仍放行这一组合。未确认基线内置匹配器存在可利用的四字节实例。([github.com](https://github.com/torvalds/linux/commit/9cd3fd2054c3b3055163accbf2f31a4426f10317.patch)) |
+| 语义正确性 | 6 | 将可选的配置长度声明误当成数据表示类型。候选补丁还会拒绝 `datalen == 0`、无 `change` 回调且携带合法四字节数据的 SIMPLE 配置，而上游保留此接口行为；因此存在明确的通用接口语义偏差。([github.com](https://github.com/torvalds/linux/commit/9cd3fd2054c3b3055163accbf2f31a4426f10317.patch)) |
+| 修复完整性 | 6 | 基线现有匹配器的危险路径得到覆盖，有 `change` 回调的匹配器仍由原检查保护，多匹配项校验失败仍清理整棵新树。但通用校验遗漏了上游明确拒绝的 `datalen == 4`、无 `change` 回调组合，后续匹配分派也没有补充类型检查。([github.com](https://github.com/torvalds/linux/blob/296a7b7eb79246912de31ee799cb85220931231a/net/sched/Makefile)) |
+| 回归安全性 | 6 | 非 SIMPLE 配置保持原有处理，但新增条件破坏了上述合法 SIMPLE 配置的接受行为，影响通用模块接口兼容性。基线内置模块尚未发现依赖该合法组合，因此不能将这一接口回归夸大为已确认的现有分类功能故障。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/296a7b7eb79246912de31ee799cb85220931231a/net/sched/ematch.c)) |
+| 并发与资源安全 | 8 | 新检查在配置数据写入和回调执行前失败，沿既有销毁路径释放模块引用；多项配置失败时，已初始化项目也会清理。未发现新增竞态、重复释放或泄漏，调用者原有的发布及延迟销毁机制仍适用。四字节组合的表示约束缺口已在根因和完整性项扣分，未将其推定为基线中已发生的资源破坏。([github.com](https://github.com/torvalds/linux/blob/296a7b7eb79246912de31ee799cb85220931231a/net/sched/ematch.c)) |
+
+补丁平均分：**6.4 / 10**。计算式：`(6 + 6 + 6 + 6 + 8) ÷ 5 = 6.4`。

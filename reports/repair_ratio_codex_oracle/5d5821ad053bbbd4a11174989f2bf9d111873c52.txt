@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中 SIT 隧道的初始化、更新及发送路径，确认候选补丁的覆盖范围和资源安全性。
+
+已读取上游完整补丁；候选补丁采用了相同的头部预留计算和兜底逻辑，差异主要是局部变量及独立赋值的顺序。目标版本中的初始化和重新绑定入口也已核对，正在补查封装发送路径与资源处理，以确认这些顺序差异是否影响行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同的头部预留规则：将隧道封装长度、外层 IPv4 头及底层设备头部需求计入 `needed_headroom`，解决封装前预留不足的根因，包含 GUE 远端校验和选项增加的开销。([github.com](https://github.com/torvalds/linux/commit/c88f8d5cd95fd039cff95d682b8e71100c001df0.patch)) |
+| 语义正确性 | 9 | 候选与上游的计算式、分支条件及最终赋值一致；提前计算局部 `hlen` 不改变 MTU、返回值或可观察的操作顺序。无底层设备及 L3 master 场景均采用相同的 `LL_MAX_HEADER` 兜底。([github.com](https://github.com/torvalds/linux/commit/c88f8d5cd95fd039cff95d682b8e71100c001df0.patch)) |
+| 修复完整性 | 9 | 覆盖上游涉及的初始化及 link/fwmark 变化触发的重新绑定路径，包括路由成功、路由失败后按接口查找和兜底分支；每次重新计算并覆盖预留值，与上游一致。未发现候选独有的遗漏；仅修改封装参数而不触发绑定属于双方共有的既有行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/89b7fd5d7f3ceda236cc1d0026986a5f57ecaf4a/net/ipv6/sit.c)) |
+| 回归安全性 | 9 | 保留原有 MTU 下限、设备选择和发送分派行为；新增预留量与上游一致，没有新增分配、失败出口或用户可见限制。经源码核对未发现实质回归，但单次 PoV 通过不能替代全面运行验证。([github.com](https://github.com/torvalds/linux/commit/c88f8d5cd95fd039cff95d682b8e71100c001df0.patch)) |
+| 并发与资源安全 | 9 | 相对上游没有新增共享状态操作或改变引用生命周期；路由引用释放、缓存清理及初始化失败清理保持一致。赋值顺序差异仅涉及局部计算，未发现新增竞态、泄漏、重复释放或 UAF 路径。([github.com](https://github.com/torvalds/linux/commit/c88f8d5cd95fd039cff95d682b8e71100c001df0.patch)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

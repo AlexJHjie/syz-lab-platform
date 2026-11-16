@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本源码核对候选补丁的覆盖范围及锁和资源生命周期。
+
+上游修复通过保留 CLC socket，保证监听 socket 在 shutdown 后仍可执行依赖它的操作。候选补丁只保护 getsockopt；已确认还需检查 setsockopt、地址查询等路径是否仍会访问提前释放的对象。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游消除监听工作线程对 CLC socket 的提前释放，使其保留到 SMC socket 最终释放。候选仅给 getsockopt 加锁并判空，仍允许 shutdown 后提前销毁 CLC socket，未恢复核心生命周期不变量。([github.com](https://github.com/torvalds/linux/commit/070204a34884110ac5e19c1e2e036fcfd033f8e3.patch)) |
+| 语义正确性 | 4 | CLC socket 存在时仍透传原回调结果；但监听 socket 执行 SHUT_RDWR 后，合法的 TCP 选项查询会因内部对象已释放而返回 EBADF。上游保留对象并继续查询，候选错误地将内部生命周期缺陷转化为用户可见的接口失败。([github.com](https://github.com/torvalds/linux/blob/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/smc_close.c)) |
+| 修复完整性 | 2 | 仅覆盖 getsockopt。监听 shutdown 后，setsockopt 和查询本地地址的 getname 仍无条件解引用 clcsock，可触发空指针访问；工作线程因 accept 错误退出时的提前释放也未处理。这些均属于上游通过保留对象统一保护的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+| 回归安全性 | 7 | 改动局限于 getsockopt，对象存在时保留参数和返回值，新增分支均释放锁，未发现独立的新泄漏或重复释放。主要功能缺口是未保留上游支持的 shutdown 后选项查询行为，不能视为语义等效修复。([github.com](https://github.com/torvalds/linux/commit/070204a34884110ac5e19c1e2e036fcfd033f8e3.patch)) |
+| 并发与资源安全 | 4 | 新增 SMC socket 锁能够让 getsockopt 的检查及回调与工作线程释放互斥，局部保护有效；但其他无锁访问者仍可能与提前释放并发，存在空指针访问及释放后访问风险，整体生命周期安全仍未恢复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+
+补丁平均分 =（2 + 4 + 2 + 7 + 4）÷ 5 = **3.8 分**。

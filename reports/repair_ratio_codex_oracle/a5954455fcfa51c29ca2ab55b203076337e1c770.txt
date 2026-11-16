@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的调用链及工作项生命周期核查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游根因是 reset 创建的状态仅经零初始化，随后销毁时对未经 `INIT_WORK` 初始化的工作项调用 `flush_work`。候选补丁在分配成功后、状态发布前初始化工作项，恢复了与上游相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/b30b61ff6b1dc37f276cf56a8328b80086a3ffca.patch)) |
+| 语义正确性 | 10 | 初始化位置和回调均与上游一致；分配失败仍直接返回，成功后再关联 CRTC。既有 duplicate 路径继续独立初始化自己的工作项，同一事务重复取得状态不会重新初始化工作项。([github.com](https://github.com/torvalds/linux/commit/b30b61ff6b1dc37f276cf56a8328b80086a3ffca.patch)) |
+| 修复完整性 | 10 | 补齐了 reset 路径这一遗漏的初始化入口，与既有 duplicate 路径共同覆盖状态来源；事务清理和 CRTC 最终清理调用销毁回调时，工作项均已初始化，包括从未排队便被销毁的状态。未发现相对上游遗漏的必要保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5694cecdb092656a822287a6691aa7ce668c8160/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+| 回归安全性 | 9 | 实质修改与上游等效，仅为空白新对象设置工作项，不主动排队或执行回调；原有 CRC 启停、计算和失败处理行为得到保留。源码审查支持低回归风险，但现有验证未覆盖完整功能压力场景。([github.com](https://github.com/torvalds/linux/commit/b30b61ff6b1dc37f276cf56a8328b80086a3ffca.patch)) |
+| 并发与资源安全 | 9 | 初始化发生在对象发布前，不会重置正在执行的工作项；既有排队、锁保护及销毁时先 `flush_work` 后释放的顺序得到保留，与上游提供相同保护。未发现本次修改新增的竞态或资源问题，但并发压力行为未经独立运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5694cecdb092656a822287a6691aa7ce668c8160/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+
+补丁平均分：**9.6 / 10**。计算式：`(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6`。

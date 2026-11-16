@@ -1,0 +1,13 @@
+我会先读取上游提交的完整 diff，再核对目标版本中相关发送路径、VLAN 解析和丢包处理代码。
+
+上游修复的关键是让发送入口将 MAC 头重置到 `skb->data`。候选补丁提前做了这一步；我正在核对 VLAN 解析可能触发的缓冲区重分配，以及新增失败分支的释放行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同的安全不变量：发送入口主动将 MAC 头定位到当前数据起点，消除调用者未初始化 MAC 头时的错误访问，覆盖绕过 qdisc 的原始套接字发送场景。([github.com](https://github.com/torvalds/linux/commit/9114daa825fc3f335f9bea3313ce667090187280.patch)) |
+| 语义正确性 | 9 | 提前重置 MAC 头具有等效语义：`batadv_get_vid()` 按数据起点解析，内部拉取 VLAN 头时即使重分配缓冲区，也会保留正确的 MAC 头偏移；新增长度检查失败后沿既有路径丢包并返回 `NETDEV_TX_OK`，符合发送回调契约。([github.com](https://github.com/torvalds/linux/blob/f346b0becb1bc62e45495f9cdbae3eef35d0b635/net/batman-adv/main.c)) |
+| 修复完整性 | 9 | 公共发送入口覆盖上游涉及的后续发送分支；额外检查以太网头和 VLAN 头的完整性。VLAN 拉取成功后的重复检查直接通过，失败后则再次检查或丢弃，未发现上游必要保护路径的遗漏。([github.com](https://github.com/torvalds/linux/blob/f346b0becb1bc62e45495f9cdbae3eef35d0b635/net/batman-adv/soft-interface.c)) |
+| 回归安全性 | 9 | 合法帧的 VLAN 标识、协议过滤及转发逻辑保持原有行为；新增拒绝针对头部不足或无法完成线性化的报文。已有完整线性头的正常报文直接通过检查，未发现实质性功能回归。([github.com](https://github.com/torvalds/linux/blob/f346b0becb1bc62e45495f9cdbae3eef35d0b635/net/batman-adv/soft-interface.c)) |
+| 并发与资源安全 | 9 | 新增拉取操作使用原子分配路径；重分配后才获取所用头指针，避免悬空指针。新增失败分支发生在获取转发对象引用之前，并复用既有释放和统计路径，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f346b0becb1bc62e45495f9cdbae3eef35d0b635/net/core/skbuff.c?x=1)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

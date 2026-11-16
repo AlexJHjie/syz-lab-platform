@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用路径与内存模型状态处理，最后按指定格式评分。
+
+已读取上游完整补丁：它要求非空队列新增缓冲区时保持内存模型一致。候选补丁的检查位置略有不同；目前核对的分支行为等价，接下来确认零数量请求、分配失败回滚及调用方的锁约束。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：队列已有缓冲区时，禁止追加不同内存模型的缓冲区，并在驱动回调和资源分配前返回 `-EINVAL`，消除队列与缓冲区内存模型不一致的根因。([github.com](https://github.com/torvalds/linux/commit/62dcb4f41836bd3c44b5b651bb6df07ea4cb1551.patch)) |
+| 语义正确性 | 10 | 候选的独立条件与上游 `else if` 在既有串行化契约下等价：空队列仍初始化内存模型，同模型追加继续执行，异模型追加无状态修改即失败；满队列仍优先返回 `-ENOBUFS`。([github.com](https://github.com/torvalds/linux/blob/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/drivers/media/common/videobuf2/videobuf2-core.c)) |
+| 修复完整性 | 10 | 检查位于公共核心入口，覆盖首次创建后及 REQBUFS 后的重复追加；部分分配失败的回滚仍保留原队列模型，全部释放后允许重新选择模型，与上游保护范围一致。([github.com](https://github.com/torvalds/linux/blob/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/drivers/media/common/videobuf2/videobuf2-core.c)) |
+| 回归安全性 | 10 | 保留合法创建、同模型扩容和释放后重建行为；零数量 CREATE_BUFS 查询仍由调用方提前返回，不受新增检查影响。拒绝路径不调用驱动、不分配资源，未发现本次修改引入的行为回归。([github.com](https://github.com/torvalds/linux/blob/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/drivers/media/common/videobuf2/videobuf2-v4l2.c)) |
+| 并发与资源安全 | 10 | 沿用原有调用方对队列操作的串行化要求，检查位置变化未跨越回调或状态更新；阻止混合模型对象进入按队列模型选择释放方式的清理路径，不新增锁、引用或资源生命周期变化。([github.com](https://github.com/torvalds/linux/blob/ccda4af0f4b92f7b4c308d3acc262f4a7e3affad/include/media/videobuf2-core.h)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、锁状态和错误退出路径后评分。
+
+上游修复包含三部分：调用槽申请失败时释放 socket 锁、发送等待中的锁状态处理，以及重新加锁后重查发送状态。候选补丁只修改了中断后重新加锁的分支；我会继续核对基线源码，确认其余问题是否仍然存在。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 中断后补取互斥锁，确实恢复了该分支返回时持锁的不变量，避免调用者无锁解锁；但上游同时修复的调用槽申请失败时 socket 锁未释放，以及解锁期间发送状态变化的问题均仍存在，整体根因仅部分消除。([github.com](https://github.com/torvalds/linux/commit/b0f571ecd7943423c25947439045f0d352ca3dbf.patch)) |
+| 语义正确性 | 4 | 重新加锁成功后仍直接继续发送，未重新检查发送阶段、剩余总长度及待发送缓冲。另一发送者可在等待期间消耗长度或结束发送阶段，原发送者随后仍按旧校验结果处理数据，违反长度约束和发送状态契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/sendmsg.c?x=2)) |
+| 修复完整性 | 3 | 未覆盖新建调用失败的锁释放路径，也未实现用户态和内核发送入口共享的状态重检；`MSG_WAITALL`、预可中断及不可中断等待仍持有调用互斥锁，缺少上游对全部发送窗口等待路径统一释放锁的保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/call_object.c?x=1)) |
+| 回归安全性 | 5 | 新增的普通 `mutex_lock()` 使本应因信号退出的可中断发送转而不可中断地等待锁。若锁被另一个正在等待发送窗口的发送者持有，信号返回将被其等待过程拖延；上游通过记录失锁状态直接退出，避免这项新增阻塞。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/sendmsg.c?x=2)) |
+| 并发与资源安全 | 3 | 修复了一个错误解锁分支，但未恢复并发发送时缓冲所有权的一致性：等待期间另一发送者可设置 `tx_pending`，原发送者随后用本地缓冲指针覆盖它，造成待发送数据丢失和缓冲泄漏；调用槽失败路径遗留的 socket 锁也仍会阻塞后续操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/sendmsg.c?x=2)) |
+
+补丁平均分：**3.8 / 10**。计算式：**(4 + 4 + 3 + 5 + 3) ÷ 5 = 3.8**。

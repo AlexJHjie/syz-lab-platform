@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的引用计数、inode 清理及失败回滚路径，最后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 6 | 为普通 inode 持有 root 引用，可防止垃圾列表中的 inode 在驱逐时访问已释放的 root，是有效的生命周期修复。但未恢复上游同时保护的安全不变量：文件系统降级只读或 writer 已拆除后，驱逐只能清理，不能继续修改元数据。([github.com](https://github.com/torvalds/linux/commit/9b5a04ac3ad9898c4745cba46ea26de74ba56a8e.patch)) |
+| 语义正确性 | 4 | 候选补丁仍允许无链接 inode 在只读或无 writer 状态下截断块映射、标脏并删除 ifile 条目，随后提交事务；延长 root 生命周期不能使这些状态下的元数据修改合法，与上游要求的仅清理并中止事务行为存在实质差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/inode.c)) |
+| 修复完整性 | 4 | 覆盖了新建及读取 inode 的 root 持有问题，但遗漏上游针对错误降级只读、writer 拆除后垃圾列表释放的状态分支，也没有实现取得事务读锁后检查状态、提前清理并中止事务的等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/inode.c)) |
+| 回归安全性 | 7 | 正常可写路径的操作顺序和返回行为保持不变；排除 ifile 自身持有 root 引用，避免直接形成 root 与 ifile 的引用环。未发现由新增引用机制直接造成的正常功能回归，但不能将上述遗漏认定为与上游等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/inode.c)) |
+| 并发与资源安全 | 8 | 新建、首次 iget 及关联节点缓存的引用获取与清理释放能够配对，创建失败和读取失败也进入释放路径；GC、shadow 的空 root 不受影响。已有引用计数和锁机制可保护 root 生命周期，未发现新增的重复释放或引用环；这一点不能替代缺失的驱逐状态保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/fc4354c6e5c21257cf4a50b32f7c11c7d65c55b3/fs/nilfs2/inode.c)) |
+
+补丁平均分：**5.8 / 10**。计算式：**(6 + 4 + 4 + 7 + 8) ÷ 5 = 5.8**。

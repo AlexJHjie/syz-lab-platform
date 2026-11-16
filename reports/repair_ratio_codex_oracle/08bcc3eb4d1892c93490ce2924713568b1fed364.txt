@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的调用路径、锁顺序和错误处理，最后按五项指标评分。
+上游完整 diff 已读取。其修复目标是消除锁依赖误报；候选补丁包含相同的写锁嵌套标注，上游另外调整了既有读锁辅助函数的位置。目标源码的部分读取请求超时，我会换用其他入口核对调用链和失败清理路径。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游处理的是父目录与子 inode 的锁被归入相同锁类后产生的循环依赖误报。候选在相同位置为子 inode 的 `i_sem` 使用相同嵌套子类，完整实现上游实质修复，并非仅针对 PoV 屏蔽告警。([github.com](https://github.com/torvalds/linux/commit/5c13e2388bf3426fd69a89eb46e50469e9624e56.patch)) |
+| 语义正确性 | 10 | 已核对普通与嵌套写锁实现：两者执行相同的底层加锁，仅 lockdep 子类不同；关闭调试配置时回退到原写锁。返回值、元数据更新顺序及合法操作行为均保持原有语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c192ac7357683f78c2e6d6e75adfcc29deb8c4ae/kernel/locking/rwsem.c?x=1)) |
+| 修复完整性 | 10 | 覆盖上游唯一需要修改的内联目录项加锁点。已核对 inode 为空、元数据初始化失败及目录空间不足后以 `-EAGAIN` 转入普通目录项路径；均无新增遗漏。上游对既有读锁辅助函数的移动仅为代码整理，候选保留原位置不影响等效性。([github.com](https://github.com/torvalds/linux/commit/5c13e2388bf3426fd69a89eb46e50469e9624e56.patch)) |
+| 回归安全性 | 9 | 修改范围与上游实质行为一致，保留目录转换、ACL／安全属性初始化、链接状态及错误清理行为，源码审核未发现新增回归；现有运行验证仅有一次 PoV，尚无配置组合与正常功能回归测试证据。([github.com](https://github.com/torvalds/linux/blob/c192ac7357683f78c2e6d6e75adfcc29deb8c4ae/fs/f2fs/inline.c)) |
+| 并发与资源安全 | 10 | 实际互斥、阻塞与释放机制保持一致；成功和初始化失败路径均配对释放 `i_sem`，父目录属性锁及页面清理仍沿原路径完成。嵌套标注与上游一致，未引入锁生命周期、引用计数或资源释放方面的差异。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c192ac7357683f78c2e6d6e75adfcc29deb8c4ae/kernel/locking/rwsem.c?x=1)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

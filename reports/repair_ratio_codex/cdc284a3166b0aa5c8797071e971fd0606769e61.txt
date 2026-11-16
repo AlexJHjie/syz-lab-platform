@@ -1,0 +1,11 @@
+我会读取上游提交的完整 diff，并核对目标版本中 skb 的调用与释放路径，再判断候选补丁是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游根因为连接查询失败后直接返回，遗失接收 skb。候选补丁在该分支释放 skb，恢复“接收包必须释放或转交”的所有权约束，与上游实质修复一致。([github.com](https://github.com/torvalds/linux/commit/53270fb0fd77fe786d8c07a0793981d797836b93.patch)) |
+| 语义正确性 | 10 | 查询失败时释放并返回，符合接收处理函数消费 skb 的契约；有效连接仍进入原有解析、重组及回调路径，未改变返回方式、交换状态或定时器处理顺序。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/cc675d22e422442f6d230654a55a5fc5682ea018/net/nfc/nci/data.c)) |
+| 修复完整性 | 10 | 保护位于协议处理和分片重组之前，覆盖所有进入该函数且连接查询失败的接收包，包括连续收到无效连接包的情况；上游涉及的唯一遗漏释放分支已完整覆盖，无新增分配或回滚需求。([github.com](https://github.com/torvalds/linux/commit/53270fb0fd77fe786d8c07a0793981d797836b93.patch)) |
+| 回归安全性 | 10 | 新增释放仅发生在原本直接丢弃的分支，不影响合法数据交付、分片重组和超时完成；嗅探路径使用独立副本，释放原 skb 不破坏其可观察行为。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/cc675d22e422442f6d230654a55a5fc5682ea018/net/nfc/nci/data.c)) |
+| 并发与资源安全 | 10 | skb 已从接收队列取出，调用者返回后不再访问或释放它；失败分支尚未将其保存至重组状态或交给回调，因此新增释放恰好补齐一次资源回收，不引入重复释放、释放后使用或新的锁依赖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/cc675d22e422442f6d230654a55a5fc5682ea018/net/nfc/nci/core.c)) |
+
+补丁平均分：**10.0**。计算式：**(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0**。

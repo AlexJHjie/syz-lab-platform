@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的调用链、错误处理及释放路径，最后按五项指标评分。
+
+上游通过在失败后清空 `ubuf->sg` 修复错误指针残留；候选补丁则只在成功后写入该字段。已核对失败后的重试、结束 CPU 访问和最终释放路径，正在确认调用层的错误传播及并发约束。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游在建表失败后清空错误指针；候选先用局部变量检查，仅在成功后写入 `ubuf->sg`，等效恢复该字段只能为空或指向有效表的安全不变量，消除失败后释放错误指针的根因。([github.com](https://github.com/torvalds/linux/commit/d9c04a1b7a15b5e74b2977461d9511e497f05d8f.patch)) |
+| 语义正确性 | 9 | 保留建表失败的原始错误码、成功返回值及已有表的同步行为；调用层仍按返回值决定是否继续等待 fence，未改变正常 CPU 访问的操作顺序。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/dma-buf/udmabuf.c)) |
+| 修复完整性 | 9 | 覆盖表对象分配、散列表分配及 DMA 映射失败：失败不污染共享字段，后续 BEGIN 可重试，无有效表时 END 返回 `-EINVAL`，最终释放跳过空表，与上游必要保护等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/dma-buf/udmabuf.c)) |
+| 回归安全性 | 9 | 成功时仍缓存并复用原表，失败时沿用原有清理路径；未改变 DMA 方向、映射接口或页面引用管理，未发现本次修改引入的功能或兼容性缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/dma-buf/udmabuf.c)) |
+| 并发与资源安全 | 9 | 不再向共享字段写入错误指针，也避免失败操作清空其他并发操作已发布的有效表；失败资源仍由建表函数清理，成功资源仍由释放回调回收。并发首次建表缺少互斥属于基线及上游均存在的问题，不作为候选新增缺陷扣分；尚无并发压力验证支持满分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/drivers/dma-buf/udmabuf.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

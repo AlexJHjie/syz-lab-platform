@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本的调用链、预留状态及失败清理路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游通过禁止含 inline data 的 inode 进行 extent 迁移，防止将内联内容解释为块映射并形成错误状态。候选仅调整 pending reservation 的插入时序和错误处理，仍允许上述迁移及 inode 数据区覆盖，未恢复上游保护的安全不变量。([github.com](https://github.com/torvalds/linux/commit/1b8f787ef547230a3249bcf897221ef0cc78481b.patch)) |
+| 语义正确性 | 3 | pending 分配失败时返回错误、避免暴露缺少记账的 delayed extent，局部处理合理；但含 inline data 的迁移请求仍不会按上游要求返回 `-EINVAL`，且仍可能同时保留 inline 标志并设置 extents 标志，破坏数据表示契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/ext4/extents_status.c?raw=1)) |
+| 修复完整性 | 2 | 上游在公共迁移函数入口保护显式迁移 ioctl 和设置 extent 标志触发的迁移。候选未保护这两个入口；即使后续 pending 记账成功、避免某次释放预留告警，迁移阶段对内联数据的错误解释和覆盖仍已发生，无法构成等效修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/ext4/ioctl.c)) |
+| 回归安全性 | 8 | 就候选新增路径而言，成功路径仍建立 delayed extent 和 pending 记录；已有记录不会重复分配，失败时只撤销本次新建记录。结合删除操作传入空预留计数指针的行为，未发现新增的正常功能或记账回归；未消除的迁移缺陷已在前述指标扣分。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/ext4/extents_status.c?raw=1)) |
+| 并发与资源安全 | 8 | pending 查询、插入、extent 修改和回滚均处于同一 `i_es_lock` 写锁内；分配使用适用于该锁上下文的 `GFP_ATOMIC`，回滚通过现有删除函数释放节点，并保留已有 pending 记录。未发现候选新增竞态、重复释放或节点泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/ext4/extents_status.c?raw=1)) |
+
+补丁平均分 =（2 + 3 + 2 + 8 + 8）÷ 5 = **4.6 分**。

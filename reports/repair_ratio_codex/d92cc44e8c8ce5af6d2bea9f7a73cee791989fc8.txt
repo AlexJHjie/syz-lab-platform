@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径与错误清理逻辑。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游恢复的安全不变量是“EA inode 自身不得携带扩展属性”，同时检查 inode 内属性状态和外部属性块。候选仅检查普通文件类型；普通文件仍可携带这两类属性，因此根因未消除。([github.com](https://github.com/torvalds/linux/commit/2bc7e7c1a3bc9bd0cbf0f71006f6fe7ef24a00c2.patch)) |
+| 语义正确性 | 4 | 新增拒绝分支返回 `-EFSCORRUPTED` 并通过既有 `iput()` 路径释放引用，处理方式合理；但对于携带扩展属性的普通文件 EA inode，仍会返回成功并继续参与读取和引用计数操作，未实现上游要求的损坏检测语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1a5304fecee523060f26e2778d9d8e33c0562df3/fs/ext4/xattr.c)) |
+| 修复完整性 | 2 | 遗漏 inode 内属性、外部属性块两项核心检查；读取、替换、共享属性块的引用增加及失败回滚、删除清理均仍可接受此类异常普通文件。基线中的 EA inode 缓存复用还直接调用 `ext4_iget()`，绕过新增检查，未达到上游集中校验首次加载与缓存命中的覆盖范围。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1a5304fecee523060f26e2778d9d8e33c0562df3/fs/ext4/xattr.c)) |
+| 回归安全性 | 8 | 基线正常创建的 EA inode 本就是普通文件，新增检查保留其正常行为，并复用原有错误清理；未发现新增的锁操作、引用失衡或正常功能回归。此项评价新增回归，不抵消原漏洞仍存在的问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1a5304fecee523060f26e2778d9d8e33c0562df3/fs/ext4/xattr.c)) |
+| 并发与资源安全 | 2 | 新增分支本身没有明显引用泄漏，但未禁止 EA inode 继续引用其他 EA inode。根据删除调用链，引用归零后的 `iput()` 可再次触发驱逐和属性删除，因此异常嵌套链造成递归清理及内核栈耗尽的风险仍然存在，未恢复上游保护的生命周期约束。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1a5304fecee523060f26e2778d9d8e33c0562df3/fs/ext4/xattr.c)) |
+
+补丁平均分：**3.6 / 10**。计算式：`(2 + 4 + 2 + 8 + 2) ÷ 5 = 3.6`。

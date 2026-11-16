@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的写回、inode 释放及相关调用路径，判断候选补丁是否提供等效保护。
+
+已读到上游完整 diff：它将 `I_FREEING` 检查放在整个链表处理分支之外；候选补丁只保护仍有脏状态的分支。我会继续核对干净 inode 分支是否可能重新挂链，以及释放流程能否清理该链表节点。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 5 | 能阻止正在释放且仍脏的 inode 重新进入脏链表，覆盖上游报告的触发路径；但未完整恢复上游要求的“`I_FREEING` 状态下不再修改 `i_io_list`”不变量，干净分支仍可执行链表迁移。([github.com](https://github.com/torvalds/linux/commit/4e3c51f4e805291b057d12f5dda5aeb50a538dc4.patch)) |
+| 语义正确性 | 6 | 保留了正常 inode 的写回行为、返回值和同步完成顺序；但写回过程中清除脏标记后，即使 inode 已处于释放状态，仍会进入干净分支，违反释放阶段的链表管理约束。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/fs-writeback.c?raw=true)) |
+| 修复完整性 | 4 | 已保护普通脏状态及仅时间戳脏状态，却遗漏上游明确保护的写回后完全干净场景。非根 cgroup 的 writeback 对象会在该分支将 inode 重新挂入 `b_attached`，不能将其等同于无害的重复摘链。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/fs-writeback.c?raw=true)) |
+| 回归安全性 | 8 | 新增条件仅限制释放中 inode 的脏链表重排，未发现其对正常写回、错误返回或同步等待引入新的功能回归；上述干净分支问题属于修复遗漏，而非此次修改新增的问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/fs-writeback.c?raw=true)) |
+| 并发与资源安全 | 4 | 新检查位于原有锁保护下，但锁不能弥补生命周期保护遗漏：`evict()` 在调用文件系统释放回调前摘链，后续销毁中的 `inode_detach_wb()` 只释放 writeback 引用，不再次摘除 `i_io_list`。遗漏分支重新挂入 `b_attached` 后，存在释放后仍被链表引用、后续遍历发生 UAF 的风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/493ffd6605b2d3d4dc7008ab927dba319f36671f/fs/inode.c?raw=true)) |
+
+补丁平均分：**5.4 / 10**。计算式：**(5 + 6 + 4 + 8 + 4) ÷ 5 = 5.4**。

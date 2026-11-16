@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用链、拆页流程及相关状态变化，最后按五项指标评分。
+
+已读取上游完整补丁：它在 smaps 和 pagemap 的 PTE、PMD 路径中识别迁移条目，避免读取其 mapcount。候选补丁只在通用函数中增加一次 PageHead 检查；我正在核对检查通过后仍可发生拆页的窗口，以及 folio 接口是否仍会触发同类断言。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 仅覆盖拆页发生在新增 `PageHead()` 检查之前的部分时序。检查通过后仍可并发拆页、清除头页标志，随后继续访问复合页字段；没有恢复上游“迁移条目不读取 mapcount”的安全不变量。([github.com](https://github.com/torvalds/linux/commit/24d7275ce2791829953ed4e72f68277ceb2571c6.patch)) |
+| 语义正确性 | 4 | 未实现上游对普通迁移条目的明确语义：smaps 按 mapcount 为 1 计账，pagemap 不设置 `PM_MMAP_EXCLUSIVE`。候选仍根据迁移过程中的实际 mapcount 决策，无法保证这些可观察行为；保留设备私有条目计数是正确的，但不足以弥补该差异。([github.com](https://github.com/torvalds/linux/commit/24d7275ce2791829953ed4e72f68277ceb2571c6.patch)) |
+| 修复完整性 | 3 | 修改通用函数能影响多个调用者，但未对 smaps、pagemap 的 PTE 和 PMD 迁移条目实现等效保护，也未覆盖新增检查之后发生拆页的时序。上游四条入口的必要处理仍有实质遗漏。([github.com](https://github.com/torvalds/linux/commit/24d7275ce2791829953ed4e72f68277ceb2571c6.patch)) |
+| 回归安全性 | 8 | 对状态稳定的正常页面，原有 mapcount 计算基本保持；目标版本提供所用 folio 接口，且补丁没有新增分配、引用或清理操作。未发现独立于修复遗漏之外的明确新增回归，但残留竞态限制了整体可靠性。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e0567b7305209c2d689ce57180a63d8dc657ad8/mm/util.c)) |
+| 并发与资源安全 | 2 | `PageHead()` 是瞬时检查，未增加能够阻止拆页的同步或引用保护。改用 `folio_test_double_map()` 也不能消除问题：其内部仍断言访问第二页标志时对象必须是头页，因此检查后拆页仍可触发内核 BUG。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/6e0567b7305209c2d689ce57180a63d8dc657ad8/include/linux/page-flags.h)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(2 + 4 + 3 + 8 + 2) ÷ 5 = 3.8`。

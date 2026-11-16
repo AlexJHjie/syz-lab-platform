@@ -1,0 +1,11 @@
+已读取上游提交说明及完整 diff。接下来核对目标版本的等待退出、调用引用和跟踪事件实现，确认候选补丁是否与上游修复等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游修复的是等待错误及信号中断退出时，重复释放已释放的 socket 锁。候选补丁在共同出口直接返回，与上游跳过解锁的实现等效，真正恢复锁配对不变量。([github.com](https://github.com/torvalds/linux/commit/6dce3c20ac429e7a651d728e375853370c796e8d.patch)) |
+| 语义正确性 | 9 | 保留 `finish_wait()`、原错误码及返回跟踪事件；直接传入 `NULL` 与上游先将 `call` 置空再跟踪等效。目标版本跟踪实现对空指针的既有问题也存在于上游方案中，不属于候选补丁新增缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/rxrpc/recvmsg.c)) |
+| 修复完整性 | 10 | 同时覆盖 socket 错误和信号中断两条必要退出路径；超时后重试、非阻塞返回、调用出队及互斥锁失败后的重新入队路径均保留原有处理，没有发现上游已覆盖而候选遗漏的场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/rxrpc/recvmsg.c)) |
+| 回归安全性 | 9 | 改动仅替换等待失败出口，正常接收、窥视、完成通知及错误恢复行为均未改变；与上游具有相同的退出效果，未发现新增功能或兼容性缺陷。结论基于源码核对，未独立进行运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/rxrpc/recvmsg.c)) |
+| 并发与资源安全 | 9 | 等待前已释放 socket 锁，退出时不再错误释放锁，避免干扰其他线程的锁所有权；仍通过 `finish_wait()` 恢复任务状态并移除等待项。该出口尚未取得调用引用或调用互斥锁，无需额外释放，未发现新增泄漏或竞态。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/24b888d8d59847871387aa3b241b524661070a6e/net/rxrpc/recvmsg.c)) |
+
+补丁平均分：**9.4 / 10**。计算式：`(10 + 9 + 10 + 9 + 9) ÷ 5 = 9.4`。

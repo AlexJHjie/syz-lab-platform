@@ -1,0 +1,13 @@
+我会先读取上游提交的说明和完整差异，再核对目标版本的初始化、失败清理及调用路径，据此评分。
+
+已读到上游完整补丁，候选修改与其一致。目标版本中，解析器分配失败会发生在工作项初始化之前；我正在核对错误返回是否阻止接收回调启用，以及已分配资源能否完整回收。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：检查解析器初始化结果，分配失败立即退出，避免将缺少 anchor、工作项尚未初始化的解析器作为可用对象启用，直接消除忽略初始化错误的根因。([github.com](https://github.com/torvalds/linux/commit/849f16bbfb686cf75e67c536d196027fa8bfc803.patch)) |
+| 语义正确性 | 10 | 正确传播初始化错误；最终失败时，调用者清除加密配置，不安装接收回调、不更新接收配置或进入解析流程。成功路径保持原有返回值和操作顺序，失败后可重新配置。([github.com](https://github.com/torvalds/linux/blob/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/tls/tls_main.c)) |
+| 修复完整性 | 10 | 已核对直接软件接收、硬件接收初始化及其失败后回退软件的路径，均经过受保护的公共初始化函数；覆盖上游涉及的初始化失败场景，未发现候选特有遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/tls/tls_device.c?x=1)) |
+| 回归安全性 | 9 | 新分支仅在初始化失败时执行；合法配置、初始化成功及发送路径的行为保持不变，未发现新增功能错误。结论基于源码路径核对，现有一次 PoV 重放尚不能替代完整回归验证。([github.com](https://github.com/torvalds/linux/commit/849f16bbfb686cf75e67c536d196027fa8bfc803.patch)) |
+| 并发与资源安全 | 10 | 失败分支复用既有清理链，释放并清空 AEAD、序列号、IV 和私有上下文；配置由套接字锁串行化，失败对象尚未安装接收回调，避免未初始化工作项被调度或进入正常解析器销毁流程。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7ebfc85e2cd7b08f518b526173e9a33b56b3913b/net/tls/tls_sw.c?review=2)) |
+
+补丁平均分：**9.8 / 10**。计算式：**(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8**。

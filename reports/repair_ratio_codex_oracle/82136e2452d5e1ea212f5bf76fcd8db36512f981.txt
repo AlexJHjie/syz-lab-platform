@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和差异，再核对目标版本中的 inode 读取、错误清理及相关调用路径，最后按指定格式给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游阻止负数长度进入快速符号链接路径；候选在 inode 读取阶段统一拒绝负数长度，同样消除了异常分配及后续复制使用负数长度的根因，保护不局限于已重放的 PoV。([github.com](https://github.com/torvalds/linux/commit/1dd73601a1cba37a0ed5f89a8662c90191df5873.patch)) |
+| 语义正确性 | 6 | 对无法用非负 `i_size` 表示的磁盘长度返回 `-EFSCORRUPTED` 有合理性，合法长度的处理不受影响。但新增分支跳入含 `DBG_BUGON(1)` 的错误出口，启用 `CONFIG_EROFS_FS_DEBUG` 时实际执行 `BUG_ON(1)`，无法按预期返回错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/fs/erofs/inode.c)) |
+| 修复完整性 | 6 | 检查位于两种 inode 格式解析之后、符号链接初始化之前，覆盖上游针对的全部负数长度，也覆盖跨块扩展 inode；但未妥善处理调试配置下的失败路径，该配置中会在清理和 inode 初始化回滚之前触发 BUG。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/fs/erofs/inode.c)) |
+| 回归安全性 | 4 | 存在已确认的配置相关回归：上游让异常长度退出快速路径，候选却使读取负数长度 inode 直接触发调试断言，并将这一触发条件扩展到其他 inode 类型。虽然该调试选项默认不建议日常启用，仍属于实际支持的配置，不能视为等效的安全拒绝。([github.com](https://github.com/torvalds/linux/commit/1dd73601a1cba37a0ed5f89a8662c90191df5873.patch)) |
+| 并发与资源安全 | 8 | 非调试配置下，临时跨块副本已释放并置空，错误出口释放元数据映射和页引用，随后通过 `iget_failed()` 解除新 inode 状态并释放引用，未发现新增双重释放或竞态；调试配置中的 BUG 则会提前中断这套清理和唤醒流程。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/fs/erofs/inode.c)) |
+
+补丁平均分：**6.6 / 10**。计算式：`(9 + 6 + 6 + 4 + 8) ÷ 5 = 6.6`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再结合目标版本的调度器实现和迁移调用路径核对候选补丁。
+
+关键差异在于释放顺序：候选补丁先清理被裁掉的流，再迁移保留流，使共享优先级对象的引用检查仍能看到保留流。我正在核对这一做法能否等效替代上游对整体释放路径的修改。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在释放被裁掉或被替换的流扩展前调用调度器清理回调，并在最后一个引用消失时释放共享的 `prio_head`，修复了上游指出的优先级对象泄漏根因。([github.com](https://github.com/torvalds/linux/commit/9ed7bfc79542119ac0a9e1ce8a2a5285e43433e9.patch)) |
+| 语义正确性 | 9 | 先清理被裁掉的流、再迁移保留流，使引用扫描仍能看到保留流，避免误释放其共享优先级对象；保留原有无效流数据清理和迁移后的重新调度行为。该顺序调整具有实际等效性。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/net/sctp/stream.c)) |
+| 修复完整性 | 9 | 覆盖原地缩减、迁移时替换目标扩展、空扩展及多个流共享优先级等情况。虽未采用上游对整体释放函数的修改，但迁移后源扩展均已清空，原有批量释放机制不会再释放已迁移对象；正常销毁仍能完整回收优先级资源，不构成遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/net/sctp/stream.c?x=1)) |
+| 回归安全性 | 9 | 三种调度器均提供新回调；新增 PRIO、RR 取消调度操作对已取消调度的节点安全，对仍挂链的目标节点则先摘链再释放。未发现破坏合法发送、调度器切换或既有失败回退行为的实质性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/net/sctp/stream_sched_prio.c)) |
+| 并发与资源安全 | 9 | 沿用原调用路径的串行化条件，未新增异步访问或锁顺序。逐流清理先摘链、清空本流引用，再扫描其他引用；扩展释放后置空，迁移时转移所有权，原整体释放逻辑对共享优先级去重回收，未发现新增 UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b2d229d4ddb17db541098b83524d901257e93845/net/sctp/stream.c?x=1)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

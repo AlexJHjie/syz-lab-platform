@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和差异，再核对目标版本中的调用链、错误回滚与资源释放路径，最后按五项指标评分。
+已读到上游完整补丁：它通过调整事件对象的分配时机、移除局部释放来避免重复释放。候选补丁则在局部释放后清空指针；我正在核对这是否也能覆盖全部失败出口，以及释放时是否仍可能有回调访问事件对象。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 根因是注册失败时局部释放事件对象，却留下悬空指针，最终磁盘释放时再次访问、释放。候选补丁在局部释放后清空指针，使最终清理安全跳过该对象，与上游调整分配时机、统一释放的方案恢复相同安全不变量。([github.com](https://github.com/torvalds/linux/commit/99d8690aae4b2f0d1d90075de355ac087f820a66.patch)) |
+| 语义正确性 | 9 | 清空指针符合事件接口对“无事件对象”状态的处理约定；错误返回值、回滚顺序和成功注册后的事件行为均保持正确。未发现必须采用上游分配顺序才能满足的接口要求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/block/genhd.c?x=1)) |
+| 修复完整性 | 9 | `device_add()` 失败及其后链接、完整性信息、目录、队列和 BDI 注册失败，均汇入新增清空操作所在的公共回滚出口；事件分配失败或无需分配时指针原本为空，成功路径仍由最终释放负责，未发现上游相关场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/block/genhd.c?x=1)) |
+| 回归安全性 | 9 | 修改仅影响失败清理后的对象状态，不改变正常事件轮询、通知和设备注册行为，也不增加分配或保留资源。已核对事件设备调用者在注册失败后通过 `put_disk()` 完成销毁，清空指针与该流程兼容。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/block/genhd.c?x=1)) |
+| 并发与资源安全 | 9 | 局部释放前，设备核心已撤销相关 sysfs 属性并等待活动回调结束；失败出口尚未执行事件入链和首次启动，事件对象仍处于阻塞状态。调用者持有的磁盘引用保证清空操作先于最终释放，未发现新增竞态、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/c741e49150dbb0c0aebe234389f4aa8b47958fa8/drivers/base/core.c)) |
+
+补丁平均分：**9.0**，计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

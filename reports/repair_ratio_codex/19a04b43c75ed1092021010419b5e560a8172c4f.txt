@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中缓冲区的分配、读取、关闭及断开路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对关闭文件时未释放已缓存报告的内存泄漏。候选补丁在释放 `list` 前清理全部缓冲槽，直接恢复报告内存随所属对象释放的生命周期约束，消除了该泄漏根因。([github.com](https://github.com/torvalds/linux/commit/a5623a203cffe2d2b84d2f6c989d9017db1856af.patch)) |
+| 语义正确性 | 9 | 全槽扫描符合目标版本的状态约定：槽位初始清零，报告读取并释放后指针置空，读取失败则保留待处理报告。因此可安全释放剩余指针，无须依赖 `head`、`tail`，也无需在随即销毁的对象内重置状态。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aa051d36ce4ae23b488489f6b15abad68b59ca23/drivers/hid/hidraw.c)) |
+| 修复完整性 | 9 | 覆盖未读、部分读取、读取失败后关闭及设备断开后关闭等清理场景；还覆盖环形队列回绕后的有效槽位。上游使用 `tail < head` 的线性循环，在 `tail > head` 时会遗漏待释放报告，候选补丁没有这一遗漏。打开失败发生在加入报告接收链表之前，不需要额外清理报告。([github.com](https://github.com/torvalds/linux/commit/a5623a203cffe2d2b84d2f6c989d9017db1856af.patch)) |
+| 回归安全性 | 9 | 新增操作局限于最终关闭时回收当前文件的私有报告，不改变读写返回值、其他打开实例的队列或设备引用处理。扫描次数固定且有界；已消费槽位为空，未发现新增重复释放、功能退化或资源耗尽路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aa051d36ce4ae23b488489f6b15abad68b59ca23/drivers/hid/hidraw.c)) |
+| 并发与资源安全 | 9 | 候选先持 `list_lock` 摘链，再解锁释放报告，与上游锁内释放的顺序不同，但保护等效：摘链前等待已有报告回调完成，摘链后回调无法再访问该对象；文件最终引用释放时才调用 `release`，排除了同一文件的在途读取；`minors_rwsem` 继续保护设备表及断开清理。未发现新增竞态、UAF 或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/aa051d36ce4ae23b488489f6b15abad68b59ca23/drivers/hid/hidraw.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再沿目标版本的 hook 注销、事务及清理路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：在释放 flowtable 及其 hook 对象前，注销表内全部 flowtable 的网络 hook，消除 hook 核心继续持有已释放对象指针的根因。([github.com](https://github.com/torvalds/linux/commit/6069da443bf65f513bb507bb21e2f87cfb1ad0b6.patch)) |
+| 语义正确性 | 10 | 使用仅注销网络 hook 的既有辅助函数，保留后续流项清理、硬件卸载清理及 flow block 解绑顺序；没有提前解绑或释放仍可能被在途报文访问的资源，行为与上游等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9eaa88c7036eda3f6c215f87ca693594cf90559b/net/netfilter/nf_tables_api.c?audit=1)) |
+| 修复完整性 | 10 | 共同释放入口同时覆盖网络命名空间退出和所属 Netlink socket 关闭；遍历所有 flowtable 及其设备 hook，空链表自然兼容。正常事务删除、更新和回滚已有独立的注销及 RCU 清理流程，候选补丁未遗漏上游涉及的必要路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9eaa88c7036eda3f6c215f87ca693594cf90559b/net/netfilter/nf_tables_api.c?audit=1)) |
+| 回归安全性 | 9 | 修改范围和执行行为均与上游一致；注销阶段保留对象及 hook 链表供后续销毁使用，未发现新增的重复释放、正常事务行为改变或资源耗尽路径。结论基于源码审核，现有单次 PoV 重放尚未提供广泛运行验证。([github.com](https://github.com/torvalds/linux/commit/6069da443bf65f513bb507bb21e2f87cfb1ad0b6.patch)) |
+| 并发与资源安全 | 10 | 已核对两条释放路径的同步关系：命名空间退出在 pre_exit 与 exit 间等待 RCU，socket 关闭在提交互斥锁下注销并等待 RCU 后销毁；hook 核心以互斥锁保护注销，后续 flowtable 释放同步停止 GC 并清理卸载工作，满足相关生命周期约束。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9eaa88c7036eda3f6c215f87ca693594cf90559b/net/core/net_namespace.c?audit=1)) |
+
+补丁平均分：**9.8 / 10**。计算式：**（10 + 10 + 10 + 9 + 10）÷ 5 = 9.8**。

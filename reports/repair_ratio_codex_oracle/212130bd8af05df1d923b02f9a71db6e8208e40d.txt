@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再沿目标版本的释放、分区扫描及设备移除路径核对候选补丁。
+
+上游通过延长工作队列的生命周期，消除了解绑时销毁队列形成的锁依赖。候选补丁改为异步执行自动解绑，可以避开原关闭回调中的等待；我正在核对这段异步窗口内重新打开设备、分区清理及模块卸载的行为。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 上游将工作队列销毁移至设备最终释放；候选采用不同但有效的机制：自动解绑转入异步工作，使关闭回调不再持有 `open_mutex` 等待队列销毁，切断原漏洞的关键锁依赖。不能仅因仍保留解绑时销毁队列而判定根因未修复。([github.com](https://github.com/torvalds/linux/commit/d292dc80686aeafc418d809b4f9598578a7f294f.patch)) |
+| 语义正确性 | 4 | 最后一次自动清理关闭返回时，设备可能仍处于 `Lo_rundown`。此时重新打开能够成功，但立即配置会返回 `-EBUSY`；上游仍在关闭路径同步完成解绑，保留了随后重新配置的行为。候选未提供等待解绑完成的衔接机制。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/drivers/block/loop.c)) |
+| 修复完整性 | 5 | 未覆盖异步窗口内重新打开旧分区的场景：工作尚未开始时，旧分区仍可成功打开；随后清理中的分区扫描因存在已打开分区返回 `-EBUSY`，候选仍清除标志并进入 `Lo_unbound`，没有保证旧分区最终删除的重试。上游自动解绑期间持续持有 `open_mutex`，阻止该交错。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/block/bdev.c)) |
+| 回归安全性 | 4 | 新增的重新打开窗口可使旧分区在解绑后继续存在，破坏设备配置与分区视图的一致性；连续关闭、重新配置也新增时序相关失败。这些是异步化带来的功能回归，单次 PoV 通过不能排除。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/drivers/block/loop.c)) |
+| 并发与资源安全 | 6 | `Lo_rundown` 可阻止重复解绑和过早移除，新增的 `cancel_work_sync()` 也能等待正在执行的清理工作；未确认新增 UAF 或重复释放。但仅在扫描时重新取得 `open_mutex`，不能恢复原关闭路径对重新打开及分区生命周期的完整串行化。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f0e18b03fcafd8344539101f564ae358950ae892/drivers/block/loop.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：**(8 + 4 + 5 + 4 + 6) ÷ 5 = 5.4**。

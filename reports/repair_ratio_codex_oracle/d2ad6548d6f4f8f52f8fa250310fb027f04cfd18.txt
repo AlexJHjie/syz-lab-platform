@@ -1,0 +1,11 @@
+我会读取上游提交说明、完整 diff 和目标版本的相关调用代码，再逐项核对候选补丁并评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游修复恢复相同安全不变量：先检查扫描类型属性是否存在，再读取其值，消除属性缺失时由 `nla_get_u8()` 引发的空指针解引用，直接修复崩溃根因。([github.com](https://github.com/torvalds/linux/commit/02f18662f6c671382345fcb696e808d78f4c194a.patch)) |
+| 语义正确性 | 10 | 缺失属性时返回 `-EINVAL` 并保留原有错误说明；属性存在时继续执行类型校验。原有策略仍限制属性类型和值域，包括拒绝保留值零；合法被动扫描及不支持类型的处理符合上游语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/net/ieee802154/nl802154.c)) |
+| 修复完整性 | 10 | 覆盖上游涉及的完整缺失属性路径，检查位于请求分配、扫描回调及状态发布之前；后续属性读取均受保护。分配失败、类型不支持、回调失败的清理路径，以及重复扫描的忙状态处理均得到保留，没有遗漏上游必要场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/net/ieee802154/nl802154.c?x=1)) |
+| 回归安全性 | 10 | 对通过策略校验的现有请求，后续参数解析、扫描启动及返回行为保持一致；只将缺失属性导致的崩溃转为正常报错。未新增分配、循环或异步任务，未发现本次修改引入的功能或资源耗尽风险。([github.com](https://github.com/torvalds/linux/commit/02f18662f6c671382345fcb696e808d78f4c194a.patch)) |
+| 并发与资源安全 | 10 | 新增拒绝路径尚未分配扫描请求或发布扫描状态；命令原有 RTNL 保护、设备引用获取及统一释放仍然有效。成功请求的所有权转移、RCU 发布与扫描结束清理机制均未改变，未发现新增竞态、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f3a2439f20d918930cc4ae8f76fe1c1afd26958f/net/ieee802154/nl802154.c?x=3)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本中的调用路径、MTU 来源及填充处理，最后按五项指标评分。
+已读完上游完整补丁。候选补丁采用了相同的零 MTU 保护，但遗漏了上游新增的最大 MTU 限制；我正在核对这一遗漏的实际影响，以及保留无条件取模是否会改变边界行为。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在公共填充计算入口先处理零 MTU，消除了持续保活等发送路径中的除零根因；零 MTU 分支与上游一致，保留了该配置下发送保活包的行为。([github.com](https://github.com/torvalds/linux/commit/175f1ca9a9ed8689d2028da1a7c624bb4fb4ff7e.patch)) |
+| 语义正确性 | 8 | 非零 MTU 下，保留无条件取模仍与上游条件取模产生相同填充结果，包括包长等于 MTU、超过 MTU及为其整数倍的情况。但配置接口缺少上游新增的 MTU 上限校验，仍可接受上游明确拒绝的过大配置。([github.com](https://github.com/torvalds/linux/commit/175f1ca9a9ed8689d2028da1a7c624bb4fb4ff7e.patch)) |
+| 修复完整性 | 6 | 零 MTU 保护覆盖所有调用该函数的加密发送路径，但遗漏了设备初始化中的 `max_mtu` 设置，未实现上游针对填充对齐及封装开销的有符号整数边界保护。原有深层拒绝不能等效替代配置入口校验。([github.com](https://github.com/torvalds/linux/commit/175f1ca9a9ed8689d2028da1a7c624bb4fb4ff7e.patch)) |
+| 回归安全性 | 9 | 正常 MTU 下的填充结果保持不变，零 MTU 下继续执行正常加密发送流程；保留取模主要损失上游的性能优化，未发现新增功能回归。遗漏最大 MTU 限制属于修复缺口，不能据此认定新增了可利用的溢出。([github.com](https://github.com/torvalds/linux/commit/175f1ca9a9ed8689d2028da1a7c624bb4fb4ff7e.patch)) |
+| 并发与资源安全 | 9 | 判断使用随包保存的 MTU，未新增共享状态、锁或引用操作；提前返回只结束填充长度计算，随后仍执行缓冲区扩展、加密及原有失败清理，未发现新增竞态、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0bf999f9c5e74c7ecf9dafb527146601e5c848b9/drivers/net/wireguard/send.c)) |
+
+补丁平均分：**8.2 分**。计算式：`(9 + 8 + 6 + 9 + 9) ÷ 5 = 8.2`。

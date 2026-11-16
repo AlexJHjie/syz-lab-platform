@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整 diff，再核对目标版本的扩缩容调用链及边界处理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 已挂载文件系统的段大小至少为 16 KiB，候选检查因此能在 resize 计算前阻止小于 4096 字节的输入，消除该路径的下溢及段数污染。但挂载和设置分配范围仍使用未经保护的计算，未全面恢复上游要求的安全不变量。([github.com](https://github.com/torvalds/linux/blob/f6feea56f66d34259c4222fa02e8171c4f2673d1/fs/nilfs2/the_nilfs.c)) |
+| 语义正确性 | 6 | resize 的拒绝时机正确，发生在加锁及状态修改之前；但过小容量返回 `-ERANGE`，与上游的 `-ENOSPC` 不一致。遗漏的分配范围检查也不能简单认定已有等效保护：下游虽检查段号范围，但未在运算前阻止两处下溢。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f6feea56f66d34259c4222fa02e8171c4f2673d1/fs/nilfs2/super.c)) |
+| 修复完整性 | 3 | 仅覆盖 resize，遗漏上游的两组必要保护：挂载时在读取超级块前检查设备最小容量；设置分配范围时同时保护副超级块偏移计算和除法后的段号递减。尤其小设备挂载仍会计算出巨大的偏移并尝试越界块读取，属于已确认的修复遗漏。([github.com](https://github.com/torvalds/linux/commit/99b9402a36f0799f25feee4465bfa4b8dfa74b4d.patch)) |
+| 回归安全性 | 7 | 新检查采用 64 位乘法，且提前拒绝的不足一段容量本就无法满足下游缩容所需的保留段条件，未发现合法 resize 被新增限制破坏。明确的兼容性差异是错误码变化；成功路径和原有失败清理流程保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f6feea56f66d34259c4222fa02e8171c4f2673d1/include/uapi/linux/nilfs2_ondisk.h)) |
+| 并发与资源安全 | 7 | 提前返回无需释放新增资源，未改变锁顺序、引用或缓冲区生命周期；也阻止了该 resize 输入污染段数后，在后续缩容中长时间占用 `ns_segctor_sem` 的链条。但遗漏挂载保护，相关越界块 I/O 仍然存在，因此资源安全保护不完整。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/f6feea56f66d34259c4222fa02e8171c4f2673d1/fs/nilfs2/super.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：**(4 + 6 + 3 + 7 + 7) ÷ 5 = 5.4**。

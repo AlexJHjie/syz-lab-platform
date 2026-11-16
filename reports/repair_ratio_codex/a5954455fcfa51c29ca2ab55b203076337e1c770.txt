@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本中的状态创建、复制及销毁路径，再给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 在 reset 成功分配状态后初始化 `crc_work`，消除了该来源状态在销毁时对未初始化 work 调用 `flush_work()` 的根因，与上游恢复相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/b30b61ff6b1dc37f276cf56a8328b80086a3ffca.patch)) |
+| 语义正确性 | 10 | 唯一差异是初始化位于两次状态字段赋值之后。目标版本的初始化调用发生于设备注册之前，两次赋值也不会触发 work 调度或销毁，因此该顺序差异不改变可观察行为；分配失败仍直接返回。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5694cecdb092656a822287a6691aa7ce668c8160/drivers/gpu/drm/vkms/vkms_output.c)) |
+| 修复完整性 | 10 | 补齐 reset 创建路径，保留 duplicate 路径已有的初始化；事务内重复获取复用已有状态，事务清理及 CRTC 最终清理均调用状态销毁回调。上游针对的初始化缺口得到完整覆盖。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5694cecdb092656a822287a6691aa7ce668c8160/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+| 回归安全性 | 10 | 新增初始化仅作用于新分配对象，不重新初始化已排队的 work，不增加资源分配或失败分支；原有 CRC 回调、启停逻辑及错误返回保持原状，未发现本次修改引入的功能或兼容性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5694cecdb092656a822287a6691aa7ce668c8160/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+| 并发与资源安全 | 10 | 新状态在 reset 返回前完成 work 初始化，后续排队和销毁使用有效的 work 对象；原有锁与释放前 `flush_work()` 的顺序保持不变。结合目标版本的初始化时序，未发现候选补丁相对上游新增的竞态、重复初始化或生命周期缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5694cecdb092656a822287a6691aa7ce668c8160/drivers/gpu/drm/vkms/vkms_crtc.c)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

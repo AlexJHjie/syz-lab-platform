@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明与 diff，再核对目标版本中的调用链、清理顺序和引用计数，最后按指定格式给出评分。
+
+候选补丁通过延长 root 生命周期来避免 UAF，而上游在清理期间跳过 inode 脏化。我正在核对这两种方式是否等效，重点检查延长生命周期后仍执行的脏化回调，以及只读重挂载和挂载恢复路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 在销毁 writer 前取得 root 引用，直到垃圾列表全部释放后才归还，使清理期间的脏化回调访问 root 及其 ifile 时对象仍然存活。虽然不同于上游的清理期跳过机制，但确实修复了该路径的生命周期错误。([github.com](https://github.com/torvalds/linux/commit/f8654743a0e6909dc634cbfad6db6816f10f3399.patch)) |
+| 语义正确性 | 8 | 保留挂载恢复在 writer 建立前脏化 inode 的合法行为，也不改变事务提交对空 writer 的处理。与上游相比，垃圾回收期间仍会重新加载、修改并标脏即将丢弃的 inode 元数据，增加不必要的读取及错误告警；未确认这会造成持久化语义错误。([github.com](https://github.com/torvalds/linux/commit/f8654743a0e6909dc634cbfad6db6816f10f3399.patch)) |
+| 修复完整性 | 9 | 临时引用覆盖整个强制清理循环，包括多个 inode、分批释放和 lazytime 触发的脏化回调；writer 启动失败后的 detach 同样经过该保护。已有 eviction 对无 writer 状态的保护继续有效，未发现本次上游修复范围内的实质遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f0bc0b042fc77ff70e14c790abdec960cde4ec1/fs/nilfs2/segment.c?x=1)) |
+| 回归安全性 | 8 | 改动局限于清理期间延长对象寿命，正常写入及恢复顺序得以保留。额外脏化仅设置元数据状态，事务提交也会检查 writer 是否存在，不能据此认定会发生卸载后写盘；但相较上游，清理路径仍承担额外的元数据访问和 I/O 失败处理。([github.com](https://github.com/torvalds/linux/blob/5f0bc0b042fc77ff70e14c790abdec960cde4ec1/fs/nilfs2/recovery.c)) |
+| 并发与资源安全 | 9 | 取得临时引用时 writer 自身仍持有有效引用，且操作位于原有段构造信号量保护范围内；新增 get/put 配对，最终 put 在垃圾列表清理结束且释放信号量后执行，同时延后 ifile 的释放，未发现新增引用泄漏、重复释放或锁顺序问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/5f0bc0b042fc77ff70e14c790abdec960cde4ec1/fs/nilfs2/segment.c?x=1)) |
+
+补丁平均分：**8.6 / 10**。计算式：**(9 + 8 + 9 + 8 + 9) ÷ 5 = 8.6**。

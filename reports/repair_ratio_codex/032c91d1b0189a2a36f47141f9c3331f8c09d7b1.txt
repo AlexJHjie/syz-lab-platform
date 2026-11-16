@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本中链创建、失败清理与计数器资源释放的调用路径，再按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游恢复相同安全不变量：基础链初始化成功后、任何后续失败可能调用链销毁之前，立即增加计数器静态键引用，消除“未增先减”导致的下溢。候选补丁延后统计指针赋值不影响这一保护。([github.com](https://github.com/torvalds/linux/commit/921ebde3c0d22c8cba74ce8eb3cc4626abff1ccd.patch)) |
+| 语义正确性 | 9 | 初始化过程及其卸载能力检查不依赖统计指针，延后赋值保持初始化结果和错误返回语义；指针赋值与引用增加均在 hook 注册前完成，正常统计行为得以保留，无统计配置的链不会增加引用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+| 修复完整性 | 9 | 覆盖名称、用户数据及规则存储分配失败、hook 注册失败、事务分配与链插入失败，以及事务撤销、正常删除的引用配对；同一事务内统计替换仍通过原机制避免重复增加。另补充释放初始化失败时已分配的统计内存。未发现上游必要场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+| 回归安全性 | 9 | 修改限于尚未发布对象的初始化和引用建立时机，保持成功创建、统计更新及删除行为；新增失败释放发生在对象尚未注册、尚未移交统一销毁路径时，不会造成重复释放。未发现与本次修改相关的功能回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+| 并发与资源安全 | 9 | 保留 RCU 指针发布方式，且在 hook 可访问对象前完成静态键引用增加；事务撤销仍先注销 hook、等待 RCU 读者退出，再销毁对象。初始化失败直接释放尚未发布的每 CPU 统计资源，后续销毁则正常减引用并释放，未发现新增竞态、UAF 或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/net/netfilter/nf_tables_api.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

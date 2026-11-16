@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的调用路径、状态变化及错误清理逻辑核查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 7 | 在负值参与记账前退出，确实阻止了本漏洞中 `offset` 回退、剩余 `length` 增长及由此导致的无限循环，保护机制不限于单次 PoV。但采用拒绝操作的方式，未实现上游对合法分片续接的正确处理。([github.com](https://github.com/torvalds/linux/commit/0f71c9caf26726efea674646f566984e735cc3b9.patch)) |
+| 语义正确性 | 3 | `pagedlen > 0` 且存在 `fraggap` 可以是合法的组包状态。上游在 splice 路径将 `copy` 置零后继续搬移尾部数据并追加页面；候选直接返回 `-EINVAL`，将应当成功的请求改为失败，不满足合法输入及返回值契约。([github.com](https://github.com/torvalds/linux/commit/0f71c9caf26726efea674646f566984e735cc3b9.patch)) |
+| 修复完整性 | 4 | 未保留上游支持的“已有部分 UDP 报文后继续 splice”场景，也未实现 splice 请求量超过迭代器剩余量时的 `-EIO` 防护。提前拒绝负值可阻止原始长度失配来源，但不能等同于实现该边界检查；据此不能断言原 PoV 仍会死循环。([github.com](https://github.com/torvalds/linux/commit/0f71c9caf26726efea674646f566984e735cc3b9.patch)) |
+| 回归安全性 | 3 | 已确认存在功能回归：合法续接触发新增错误后，`udp_sendmsg()` 会清空整个待发送报文，连此前通过 `MSG_MORE` 缓存的数据也被丢弃。新增检查还未限定为 `MSG_SPLICE_PAGES`，扩大了行为变更范围。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/net/ipv4/udp.c)) |
+| 并发与资源安全 | 8 | 新检查位于新 skb 分配及旧 skb 裁剪之前，失败时不会留下尚未入队的新 skb，也不会先破坏旧分片；现有错误路径完成记账及零拷贝引用处理，UDP 调用者在 socket 锁内清理队列和路由资源。未发现本改动新增的竞态、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3f01e9fed8454dcd89727016c3e5b2fbb8f8e50c/net/ipv4/ip_output.c)) |
+
+补丁平均分：**5.0 / 10**。计算式：`(7 + 3 + 4 + 3 + 8) ÷ 5 = 5.0`。

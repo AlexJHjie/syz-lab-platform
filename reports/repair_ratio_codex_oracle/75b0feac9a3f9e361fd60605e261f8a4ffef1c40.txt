@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过互斥阻止首次扩容后的截断清零与缺页并发；候选直接移除该截断路径，使已撤销直接映射的秘密页不再被通用截断代码访问。在仅允许从零设置大小的约束下，属于等效消除危险操作。([github.com](https://github.com/torvalds/linux/commit/84ac013046ccc438af04b7acecd4d3ab84fe4bde.patch)) |
+| 语义正确性 | 9 | 保留大小与权限检查、错误返回、属性复制和脏标记顺序；非零大小后的再次调整仍返回 `-EINVAL`。合法扩容从零开始，无需处理旧文件尾页，直接写入大小符合此对象的接口约束。([github.com](https://github.com/torvalds/linux/blob/941e3e7912696b9fbe3586083a7c2e102cee7a87/fs/libfs.c)) |
+| 修复完整性 | 9 | 覆盖零到零、零到非零、非页对齐大小、重复调整及检查失败场景；并发缺页即使在大小发布后立即插页，也不再遭遇后续截断。上游新增的缺页失败出口解锁，在候选未引入该锁的实现中无需对应增加；未发现必要路径遗漏。([github.com](https://github.com/torvalds/linux/commit/84ac013046ccc438af04b7acecd4d3ab84fe4bde.patch)) |
+| 回归安全性 | 9 | 删除的页缓存扩展处理在旧大小为零时无需执行；大小仍为零时无法通过缺页建立秘密页，非零后又禁止调整大小。因此未发现跳过截断导致旧数据残留或合法映射行为受损，其他属性更新仍沿原有辅助函数完成。([github.com](https://github.com/torvalds/linux/blob/941e3e7912696b9fbe3586083a7c2e102cee7a87/mm/truncate.c)) |
+| 并发与资源安全 | 9 | 属性变更由调用者持有 inode 锁串行化，大小发布继续使用 `i_size_write()`；移除危险页访问后，无需通过新增锁与缺页互斥。候选不改变缺页分配、失败释放及秘密页释放时恢复直接映射并清零的流程，未发现本次修改引入的死锁或资源生命周期缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/941e3e7912696b9fbe3586083a7c2e102cee7a87/fs/open.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

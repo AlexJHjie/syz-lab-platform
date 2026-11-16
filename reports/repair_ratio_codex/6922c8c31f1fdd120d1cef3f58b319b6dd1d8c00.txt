@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的页面获取、失败回滚及释放路径，最后按指定格式评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同安全不变量：两处页面获取失败分支均仅在返回值为正时释放页面，消除负错误码转换为巨大无符号页数后导致越界访问和非法释放的根因。([github.com](https://github.com/torvalds/linux/commit/90ca6333fd65f318c47bff425e1ea36c0a5539f6.patch)) |
+| 语义正确性 | 10 | 正确区分负错误码、零页、部分成功和全部成功；部分成功仍按实际获取数量释放，失败仍返回原有错误码，成功路径及状态更新顺序保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3dd0130f2430decf0cb001b452824515436986d2/mm/gup.c)) |
+| 修复完整性 | 10 | 覆盖上游全部实质修改，并通过共用函数保护创建、附加、旧式页面存储设置和恢复映射路径。消费队列获取失败时仍完整释放已获取的生产队列页面；后续映射失败的注销回滚保持有效。([github.com](https://github.com/torvalds/linux/commit/90ca6333fd65f318c47bff425e1ea36c0a5539f6.patch)) |
+| 回归安全性 | 9 | 修改仅跳过无页面可释放时的清理调用；零页时等效于原有空循环，合法输入、部分成功回滚和正常映射行为均保留。源码审核未发现新增回归，但现有证据未包含系统性运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3dd0130f2430decf0cb001b452824515436986d2/drivers/misc/vmw_vmci/vmci_queue_pair.c?review=1)) |
+| 并发与资源安全 | 9 | 保留原有锁及回调时序；实际获取的页面仍逐一释放并清空指针，消费侧失败仍回收生产侧引用，未发现本次修改引入泄漏、重复释放或竞态。并发压力场景尚无运行验证证据。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/3dd0130f2430decf0cb001b452824515436986d2/drivers/misc/vmw_vmci/vmci_queue_pair.c?review=1)) |
+
+补丁平均分：**9.6**。计算式：**(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6**。

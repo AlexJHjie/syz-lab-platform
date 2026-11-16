@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并结合目标基线源码核对候选补丁覆盖的路径及状态变化。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 1 | 上游在 GRE 拉头后，针对 `CHECKSUM_PARTIAL` 直接验证 `csum_start`，消除以传输层头位置代替校验和起点的错误。候选仅初始化测试 skb 的传输层头，未建立两者关系，也未修正 GRE 校验，漏洞根因仍在。([github.com](https://github.com/torvalds/linux/commit/8d21e9963bec1aad2280cdd034c8993033ef2948.patch)) |
+| 语义正确性 | 3 | 候选将传输层头设为网络层头位置，保留 GRE 中不区分校验和状态的旧判断；不能实现上游对合法非 `CHECKSUM_PARTIAL` 报文放行、对非法校验和起点拒绝的语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/17d8e3d90b6989419806c1926b894d7d7483a25b/include/linux/skbuff.h)) |
+| 修复完整性 | 1 | 修改仅覆盖 `bpf_prog_test_run_skb()` 构造的报文，实际网络流量经 BPF 重定向进入 GRE 的路径完全未变；上游要求的拉头后校验、按校验和状态判断以及不依赖 `TUNNEL_CSUM` 配置的保护均未实现。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/17d8e3d90b6989419806c1926b894d7d7483a25b/net/bpf/test_run.c)) |
+| 回归安全性 | 4 | 存在可推导的合法流量误丢弃：测试报文未再调整头位置而直接克隆重定向到具有 `header_ops` 的 GRE 时，去除链路层头后传输层偏移为零，旧检查会直接丢包，即使报文不使用部分校验和。上游修复允许此类合法报文继续处理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/17d8e3d90b6989419806c1926b894d7d7483a25b/net/bpf/test_run.c)) |
+| 并发与资源安全 | 2 | 新增赋值未引入锁或引用计数操作，但本次修复涉及的内存安全缺陷仍保留：其他入口的部分校验和报文仍可通过错误的头偏移检查，进入依据 `csum_start` 计算长度的 `lco_csum()`，保留越界读取及崩溃风险。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/17d8e3d90b6989419806c1926b894d7d7483a25b/net/ipv4/ip_gre.c)) |
+
+补丁平均分：**2.2 / 10**。计算式：`(1 + 3 + 1 + 4 + 2) ÷ 5 = 2.2`。

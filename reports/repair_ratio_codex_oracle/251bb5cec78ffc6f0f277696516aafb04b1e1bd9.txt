@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整差异，并检查目标基线中的日志调用及状态处理，核实候选补丁是否提供等效修复。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 上游确认根因是用户可控的长日志触发不必要的内核告警，正常截断本身是允许的。候选补丁在目标基线的公共日志函数中删除同一告警，恢复与上游相同的安全不变量。([github.com](https://github.com/torvalds/linux/commit/cff36398bd4c7d322d424433db437f3c3391c491.patch)) |
+| 语义正确性 | 10 | 保留 `vscnprintf` 的有界写入与终止符保证，以及内核日志换行、用户缓冲区长度更新和复制失败处理；日志满时的 `-ENOSPC` 与复制失败时的 `-EFAULT` 语义均保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7e18e42e4b280c85b76967a9106a13ca61c16179/lib/vsprintf.c)) |
+| 修复完整性 | 10 | 已核实 BTF 名称和 BTF.ext 源码行均经公共函数输出，删除告警覆盖两类触发来源及内核、用户日志分支；边界长度、重复输出和日志位置重置后再次输出也不会重新触发该告警。上游改动位于拆分后的 `log.c`，候选修改基线中的 `verifier.c`，不存在路径遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7e18e42e4b280c85b76967a9106a13ca61c16179/kernel/bpf/btf.c)) |
+| 回归安全性 | 10 | 实质行为变化与上游一致，仅取消预期截断引起的告警。正常日志内容、截断规则、日志启用条件及验证失败后的清理流程均保留，未发现本次修改引入的功能或兼容性回归。([github.com](https://github.com/torvalds/linux/commit/cff36398bd4c7d322d424433db437f3c3391c491.patch)) |
+| 并发与资源安全 | 10 | 删除的告警不承担锁、引用或资源管理职责；补丁保留每个验证环境中的日志缓冲区、有界格式化和用户复制处理，也未改变资源释放路径。针对该改动的静态核查未发现新增竞态、越界、泄漏或重复释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/7e18e42e4b280c85b76967a9106a13ca61c16179/include/linux/bpf_verifier.h)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

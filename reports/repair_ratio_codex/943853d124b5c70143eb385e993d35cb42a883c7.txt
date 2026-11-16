@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标基线中的调用链、引用计数及释放路径，最后按要求评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过互斥锁串行化查找取引用与最终释放；候选通过原子“非零才递增”拒绝获取已归零的对象，并返回 NULL。结合已有查找树自旋锁，可恢复“不得复活零引用对象”的安全不变量，属于等效根因修复。([github.com](https://github.com/torvalds/linux/commit/44d807320000db0d0013372ad39b53e12d52f758.patch)) |
+| 语义正确性 | 9 | 两个查找调用者均检查 NULL：发送路径返回既有的连接重置错误，接收确认路径停止发送确认且不改变接收结果。非零引用对象仍正常获取，归零对象按不可用处理，符合接口契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/net/qrtr/af_qrtr.c?x=2)) |
+| 修复完整性 | 9 | 保护统一查找入口，同时覆盖普通发送、接收确认及桥接节点的多个 ID。最终释放在同一自旋锁下删除全部映射后才释放内存；取引用先成功或引用先归零两种交错均有正确处理，未发现上游相关场景遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/net/qrtr/af_qrtr.c)) |
+| 回归安全性 | 9 | 正常对象的获取、发送和释放行为保持一致；新增失败仅发生于对象已进入最终销毁的窗口，调用者已有相应错误处理。候选不新增锁、分配或等待路径，源码审查未发现本次修改引入的功能或资源回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/include/linux/kref.h)) |
+| 并发与资源安全 | 9 | 自旋锁保证查找及尝试取引用期间对象尚未被移除并释放；原子递增若成功，最终减引用便不能归零，若失败则不向调用者交付对象。这符合 kref 的查找取引用契约，无需额外互斥锁即可避免本次竞态导致的 UAF。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/9c1bec9c0b08abeac72ed6214b723adc224013bf/net/qrtr/af_qrtr.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：**（9 + 9 + 9 + 9 + 9）÷ 5 = 9.0**。

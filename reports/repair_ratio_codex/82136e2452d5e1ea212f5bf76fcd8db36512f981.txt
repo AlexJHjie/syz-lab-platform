@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本的 inode 读取与错误清理路径核对候选补丁。
+
+已确认候选补丁在 inode 读取阶段拦截负长度，能够阻止其进入快速符号链接路径。不过，新增错误分支会经过 `DBG_BUGON(1)`；启用 EROFS 调试配置时，这会触发内核 BUG。正在核对错误返回和资源清理，以区分根因修复效果与新增回归。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游禁止负 `i_size` 进入快速符号链接路径；候选在 inode 读取完成后统一拒绝负长度，同样阻止危险的分配、复制和索引操作，恢复了核心安全不变量，并非仅阻断特定 PoV。([github.com](https://github.com/torvalds/linux/commit/1dd73601a1cba37a0ed5f89a8662c90191df5873.patch)) |
+| 语义正确性 | 7 | 非负长度的处理保持原样。对负长度，上游保留 inode 并使用通用符号链接回调，候选改为提前返回 `-EFSCORRUPTED`；拒绝损坏元数据有合理性，但启用 EROFS 调试配置时会先触发 BUG，无法兑现错误返回。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1dd73601a1cba37a0ed5f89a8662c90191df5873/fs/erofs/inode.c)) |
+| 修复完整性 | 7 | 检查位于两种 inode 格式解析后的公共路径，覆盖上游涉及的负长度符号链接，也覆盖扩展 inode 跨块读取场景；未发现绕过检查进入快速路径的入口。但新增失败路径在调试配置下不能完成正常清理与错误传播。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/fs/erofs/inode.c)) |
+| 回归安全性 | 5 | 已确认新增配置相关回归：负长度进入既有 `err_out` 后执行 `DBG_BUGON(1)`，在 `CONFIG_EROFS_FS_DEBUG=y` 时成为 `BUG_ON(1)`。上游的路径选择修复不触发该断言；候选因此使损坏 inode 的读取可直接触发内核 BUG，影响范围还扩大到其他 inode 类型。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/fs/erofs/inode.c)) |
+| 并发与资源安全 | 8 | 检查发生在新 inode 初始化、解锁发布之前；非调试配置下复用已有元数据解除映射、页面引用释放及 `iget_failed` 路径，跨块临时副本此前也已释放并置空，未发现新增竞态、重复释放或泄漏。调试配置下的 BUG 会中断这一清理流程。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/42cf58c272ee1dae902e8cc1166c246589abd1d8/fs/erofs/inode.c)) |
+
+补丁平均分：**7.2 / 10**。计算式：`(9 + 7 + 7 + 5 + 8) ÷ 5 = 7.2`。

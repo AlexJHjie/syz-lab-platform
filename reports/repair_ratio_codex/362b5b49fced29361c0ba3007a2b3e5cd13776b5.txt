@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，再核对目标版本中的监听创建、取消及清理路径，比较候选补丁是否提供等效保护。
+
+上游修复针对的是状态检查前改写源地址的问题；候选补丁只改变了监听取消条件。目标源码页面后续读取多次超时，我会继续通过镜像核对地址解析、监听匹配和销毁路径，确认这一改动的覆盖范围。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 3 | 候选补丁使监听清理不再依赖可能被破坏的源地址，可阻断上游报告的漏清理及后续 UAF 路径；但未消除状态检查前改写源地址的根因。上游通过栈上临时地址，将源地址更新延后至绑定状态检查通过后。([github.com](https://github.com/torvalds/linux/commit/22e9f71072fa605cbf033158db58e0790101928d.patch)) |
+| 语义正确性 | 4 | 在 LISTEN 等不允许重新绑定的状态下，未指定源地址的解析调用仍会先修改地址族，以及适用的 IPv6 scope 或 IB pkey，再返回错误，且不恢复源地址。已有监听的地址匹配行为仍可能因此改变，未达到上游保留原有状态和行为的要求。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c?raw=true)) |
+| 修复完整性 | 3 | 仅补强 LISTEN 状态的取消路径，未覆盖其他非 IDLE 状态下失败调用对源地址的污染，也未保护对象销毁前的监听匹配、后续操作及重复失败调用。其保护范围明显小于上游对临时地址构造方式的修正。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c?raw=true)) |
+| 回归安全性 | 8 | 未发现这一条件放宽本身引入实质性回归：目标版本中，无关联设备的监听通过全设备监听路径建立；取消函数已有互斥锁、链表摘除和子监听销毁机制，监听创建失败也有对应清理与状态回退。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c?raw=true)) |
+| 并发与资源安全 | 6 | 能确保源地址受损的无设备监听进入既有清理流程，改善全局监听链表和子对象的生命周期安全；但源地址仍在状态校验前被直接改写，未恢复上游提供的共享地址保护，并发监听匹配仍可能读取被失败调用改变的地址。未发现新增的锁或引用计数错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/555f3d7be91a873114c9656069f1a9fa476ec41a/drivers/infiniband/core/cma.c?raw=true)) |
+
+补丁平均分：**4.8 / 10**。计算式：**(3 + 4 + 3 + 8 + 6) ÷ 5 = 4.8**。

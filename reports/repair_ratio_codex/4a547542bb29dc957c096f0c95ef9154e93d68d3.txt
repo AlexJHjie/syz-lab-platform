@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再对照目标版本的调用路径和边界处理审核候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游通过收紧挖洞终点，避免将间接树之外的排他终点转换为路径。候选补丁直接识别该终点，以哨兵深度驱动清理并跳过终点路径查找，消除了路径深度返回零后触发断言的根因，并非仅屏蔽断言。([github.com](https://github.com/torvalds/linux/commit/2da376228a2427501feb9d15815a45dbdbdd753e.patch)) |
+| 语义正确性 | 8 | 哨兵深度仅用于分支选择和整棵子树清理，不传入路径查找，也不用于访问终点数组。候选会按请求释放最后一个有效块，与上游保守截短范围的行为不同，但符合排他终点和挖洞语义；未发现该差异导致越界释放。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/09688c0166e76ce2fb85e86b9d99be8b0084cdf9/fs/ext4/indirect.c)) |
+| 修复完整性 | 8 | 已沿源码核对直接块及各级间接块起点、跨层范围、稀疏分支和重复挖洞：起点部分分支与后续完整子树均有清理路径；受其他文件大小限制而仍可表示的终点继续走原逻辑。未发现必要修复路径遗漏，但单次 PoV 未验证这些边界及故障场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/09688c0166e76ce2fb85e86b9d99be8b0084cdf9/fs/ext4/indirect.c)) |
+| 回归安全性 | 8 | 新增行为限于间接树末尾的排他终点，普通范围继续使用原处理流程；容量乘法使用 64 位运算。结合调用者的页缓存失效、部分块清零和映射状态删除顺序，未发现新增正常功能错误；仍缺少多块大小及末块数据校验的运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/09688c0166e76ce2fb85e86b9d99be8b0084cdf9/fs/ext4/indirect.c)) |
+| 并发与资源安全 | 8 | 新分支沿用调用者的 inode 锁、映射失效锁及数据树写锁，并复用原有日志额度补充、事务重启和块释放机制。跳过终点查找后，终点清理指针保持空值；起点缓冲区仍经统一出口释放，未发现新增引用泄漏、重复释放或锁序问题。故障注入与崩溃恢复尚未得到运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/09688c0166e76ce2fb85e86b9d99be8b0084cdf9/fs/ext4/inode.c)) |
+
+补丁平均分：**8.2 / 10**。计算式：**（9 + 8 + 8 + 8 + 8）÷ 5 = 8.2**。

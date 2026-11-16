@@ -1,0 +1,13 @@
+我会先读取上游提交的说明与完整 diff，再核对目标版本中的调用路径和状态处理，最后按五项指标评分。
+
+上游在页表修改和撤销映射处增加了配置保护，候选补丁则调整注册资格检查的顺序。我正在核对入口检查能否等效阻断这些路径，尤其是重复注册、模式切换和清理时的状态变化。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 消除了 `MINOR` 分支提前返回、绕过文件映射 WP 配置限制的根因。未启用 `CONFIG_PTE_MARKER_UFFD_WP` 时，shmem/hugetlbfs 的 `MINOR\|WP` 注册被拒绝，从状态源头阻止进入不受支持的 marker 创建路径，具有等效保护作用。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/include/linux/userfaultfd_k.h)) |
+| 语义正确性 | 9 | 不支持的组合在修改 VMA 前返回 `-EINVAL`，符合该配置下不提供文件映射 WP 的能力约束；单独 MINOR、匿名映射 WP，以及启用 marker 支持后的合法组合均保持原有行为。重复注册和模式替换也经过同一检查。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/fs/userfaultfd.c)) |
+| 修复完整性 | 9 | 已核对上游涉及的普通页写保护、普通页 zap，以及 hugetlb 驻留与非驻留页撤销映射路径。目标基线的普通页 marker 安装助手已有配置保护；其余危险路径所需的文件映射 WP 状态被候选补丁阻止建立。多 VMA 注册先整体校验，fork/remap 仅继承或清除已有状态，未发现可绕过的新入口。([github.com](https://github.com/torvalds/linux/commit/515778e2d790652a38a24554fdb7f21420d91efc.patch)) |
+| 回归安全性 | 9 | 行为变化限于拒绝原先错误放行的不支持组合，与已有配置限制一致。拒绝发生在 VMA 分裂、合并及状态写入之前，不会因本次新增拒绝留下部分注册；未发现影响正常功能或引入资源耗尽的实质性回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/include/linux/userfaultfd_k.h)) |
+| 并发与资源安全 | 9 | 资格检查和注册状态更新受既有 `mmap_write_lock` 保护，写保护操作在 `mmap_read_lock` 下再次检查资格；补丁未新增引用、分配或释放操作。结合入口限制和已有页表配置保护，未发现本次修改引入竞态、UAF、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/511cce163b75bc3933fa3de769a82bb7e8663f2b/fs/userfaultfd.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

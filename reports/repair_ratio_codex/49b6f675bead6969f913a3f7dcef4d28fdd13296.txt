@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并对照目标基线的调用链、解锁时序及错误路径检查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 与上游一致，将校验移至释放 mmap 读锁之前，消除校验期间映射被并发修改的根因；同时处理外层函数再次无锁校验的问题，恢复校验必须持锁的安全不变量。([github.com](https://github.com/torvalds/linux/commit/ae80b404198434e49e903dc3b1ba83e2c7bb3ee2.patch)) |
+| 语义正确性 | 9 | `ret || !unlock` 与实际锁状态一致：失败时仍持写锁，成功且不要求解锁时保留写锁，成功且要求解锁时由内层完成持锁校验。返回值、映射变更和调用者解锁契约均得到保留。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+| 修复完整性 | 9 | 覆盖公共辅助函数的成功路径，并补足 `do_vma_munmap()`（包括 brk 收缩调用）成功解锁后的重复校验；拆分、收集、userfaultfd 准备及清树失败路径仍持锁回退，外层失败校验得到保留，未发现相关遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+| 回归安全性 | 9 | 跳过的外层校验已由内层在同次操作清理完成后、解锁之前执行，没有减少必要检查；保留不解锁及失败路径的检查。未启用相关调试配置时校验为空操作，未发现新增功能或兼容性问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+| 并发与资源安全 | 9 | 校验在保留的读锁或写锁下执行，避免无锁遍历映射树及访问 VMA；页表拆除、VMA 关闭释放、记账和临时树销毁的顺序保持原有设计，未发现新增锁配对、引用计数或生命周期缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/a901a3568fd26ca9c4a82d8bc5ed5b3ed844d451/mm/mmap.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

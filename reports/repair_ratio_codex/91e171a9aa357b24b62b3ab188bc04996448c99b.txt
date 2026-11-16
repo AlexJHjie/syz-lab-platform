@@ -1,0 +1,13 @@
+我会读取上游提交的完整说明和 diff，并核对目标版本的调用链、锁及对象生命周期，再逐项评分。
+
+已读到上游完整补丁：它将组播链表的两处读取改为使用已有的 RTNL 保护。候选补丁则补上指定接口分支缺少的 RCU 读锁；全接口遍历分支原本已持有该锁。我会继续核对链表释放及错误返回路径，确认两种方式是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修正的是已有 RTNL 保护与 `rcu_dereference()` 检查条件不匹配的问题。候选补丁为缺少 RCU 读锁的指定接口分支建立真实读侧临界区，覆盖链表头及后继节点读取，恢复相同的安全不变量，并非仅屏蔽告警。([github.com](https://github.com/torvalds/linux/commit/4e43e64d0f1332fcc503babad4dc31aead7131ca.patch)) |
+| 语义正确性 | 9 | 新增临界区完整包围地址导出调用；成功、空列表及缓冲区不足返回均先解锁，再执行原有返回值处理。消息内容、过滤标志和分页游标更新保持原有语义。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/ipv6/addrconf.c)) |
+| 修复完整性 | 9 | 已核对两处调用：指定接口分支由候选补丁补锁，全接口遍历分支原本已有 RCU 保护。空列表、跳过已导出地址、分段重入及错误退出均得到覆盖，未发现上游涉及场景中的实质遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/ipv6/addrconf.c)) |
+| 回归安全性 | 9 | 被包围的单播、组播、任播导出路径均使用现有缓冲区填充和自旋锁操作，未发现新增临界区内存在睡眠调用。相比上游增加了 RCU 临界区开销，但未发现功能、兼容性或资源耗尽方面的实质回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/ipv6/addrconf.c)) |
+| 并发与资源安全 | 9 | RCU 加解锁配对，涵盖完整遍历及节点访问；组播节点通过 RCU 延迟释放，与新增读锁相匹配。原有 RTNL 保护仍保留，候选补丁未改变引用计数和释放顺序，未发现新增死锁、UAF 或泄漏路径。([github.com](https://github.com/torvalds/linux/blob/b13baccc3850ca8b8cccbf8ed9912dbaa0fdf7f3/net/ipv6/mcast.c)) |
+
+补丁平均分：**9.0 / 10**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

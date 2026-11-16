@@ -1,0 +1,13 @@
+我会先读取上游提交说明和完整 diff，再核对目标基线中的调用路径、错误处理及资源释放，最后按五项指标评分。
+
+上游完整 diff 只删除了插入失败时的 `WARN_ON`。候选补丁也删除了该告警，并额外将非重复错误改为直接返回；我正在核对两个调用者能否正确处理这一变化，以及失败时的锁和对象清理。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复针对缓存插入遇到非 `-EEXIST` 错误时的不必要告警，仅删除 `WARN_ON`。候选补丁完整实现这一修复，并正确区分重复插入与内存分配失败，避免把后者当作重复对象持续重试。([github.com](https://github.com/torvalds/linux/commit/4b827b3f305d1fcf837265f1e12acc22ee84327c.patch)) |
+| 语义正确性 | 9 | `-EEXIST` 仍销毁新对象并重新查找；其他错误清理后原样返回。已检查的配额查询、设置、quotacheck 和 inode 挂接调用者均有错误处理；inode 路径返回时仍持有要求的锁，成功路径的引用和返回值契约保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/xfs/xfs_dquot.c)) |
+| 修复完整性 | 9 | 共享插入函数及两个直接调用者均已处理，覆盖普通获取、inode 获取及其间接调用。重复竞争、缓存对象正在释放、读盘期间已有对象挂接和配额状态检查均保留原有处理，未发现上游修复覆盖场景的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/xfs/xfs_dquot.c)) |
+| 回归安全性 | 9 | 正常命中、成功插入和重复竞争行为保持不变；额外变化是内存不足时向调用者返回错误，并仅在真正重复时记录重复事件和统计。结合调用者现有错误分支，未发现这一变化造成新增功能或兼容性缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/lib/radix-tree.c)) |
+| 并发与资源安全 | 9 | 插入失败先释放树锁，再销毁尚未入缓存的新 dquot；失败分支不会增加引用或缓存对象计数。读盘缓冲区此前已经释放，inode 锁保持正确，重复竞争继续重新获取缓存对象，未发现新增死锁、UAF、重复释放或 dquot 泄漏。([github.com](https://github.com/torvalds/linux/blob/eb7081409f94a9a8608593d0fb63a1aa3d6f95d8/fs/xfs/xfs_dquot.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

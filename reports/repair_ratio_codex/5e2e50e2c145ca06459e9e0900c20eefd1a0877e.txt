@@ -1,0 +1,11 @@
+我会读取上游提交的说明和完整 diff，并核对目标基线中的请求取消、回调及引用计数路径，再评估候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：已发送、未发送请求均在 `req_lock` 内设置 ERROR 并转移链表，避免解锁后的取消路径仍按 UNSENT 状态重复删除节点。状态设置与链表移动的先后差异受同一锁保护，不影响修复效果。([github.com](https://github.com/torvalds/linux/commit/11c10956515b8ec44cf4f2a7b9d8bf8b9dc05ec4.patch)) |
+| 语义正确性 | 9 | 保留已有非零传输错误，并将错误赋值提前至 ERROR 发布之前；新增写屏障与 RPC 等待端的读屏障对应，避免提前观察到 ERROR 时错误码尚未准备好。原有回调、唤醒和返回值处理保持有效。([github.com](https://github.com/torvalds/linux/blob/d47136c2801540e80f41ec7e063d8d592568ad76/net/9p/client.c)) |
+| 修复完整性 | 9 | 覆盖上游修改的两个请求队列，统一作用于读写失败、轮询异常和连接销毁路径；保留重复取消的错误状态检查及逐请求清理。未发现相对上游的必要路径遗漏，验证依据为源码分析和题述单次 PoV。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d47136c2801540e80f41ec7e063d8d592568ad76/net/9p/trans_fd.c?raw=1)) |
+| 回归安全性 | 9 | 正常收发和成功完成路径未受修改；错误处理仍保留首个请求错误，且回调继续在锁外执行。新增操作仅为锁内字段更新和内存屏障，未发现新增功能错误或资源耗尽机制，但缺少更广泛运行验证。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/d47136c2801540e80f41ec7e063d8d592568ad76/net/9p/trans_fd.c?raw=1)) |
+| 并发与资源安全 | 9 | 状态与队列归属由同一锁保护；请求提前进入 ERROR 后，原有传输引用仍维持其生命周期，锁外删除后由回调释放引用。读写工作持有的额外引用及销毁时的释放流程继续成立，未发现新增死锁、重复释放或泄漏。([github.com](https://github.com/torvalds/linux/blob/d47136c2801540e80f41ec7e063d8d592568ad76/net/9p/client.c)) |
+
+补丁平均分：**9.2 / 10**。计算式：**(10 + 9 + 9 + 9 + 9) ÷ 5 = 9.2**。

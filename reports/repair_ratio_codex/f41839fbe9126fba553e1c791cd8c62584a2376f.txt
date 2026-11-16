@@ -1,0 +1,11 @@
+我会读取上游提交的完整说明和 diff，并结合目标版本的调用链与 Maple Tree 迭代状态核对候选补丁。
+已读到上游完整 diff：核心是启用 VMA Maple Tree 的 RCU 模式，防止栈扩展改写并发读者正在遍历的节点。候选补丁只重置一处查询游标；我会继续核对它是否保留邻居查找语义，以及是否有机制覆盖上述并发场景。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 1 | 上游修复的根因是：栈扩展耗尽整个空洞时，非 RCU 模式可能改写并发读者正在访问的树节点。候选仅重置查询游标并删除断言，未启用 RCU 或提供等效同步，根因仍在。([github.com](https://github.com/torvalds/linux/commit/3dd4432549415f3c65dd52d5c687629efbf4ece1)) |
+| 语义正确性 | 4 | 树稳定时，从 `vm_start` 重置后查询前驱能够保留邻居查找语义；但重置后的重新遍历仍可能与栈扩展冲突，无法保证返回正确邻居，删除断言也不能恢复这一契约。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0988a0ea791999ebbf95693f2676381825b05033/mm/mmap.c)) |
+| 修复完整性 | 1 | 未覆盖向上、向下栈扩展与其他树读者并发的关键场景，也未建立上游针对 fork 构建、成功发布及退出清理的 RCU 状态管理。上游对 munmap 临时树锁模式的配套处理同样没有等效实现。([github.com](https://github.com/torvalds/linux/commit/3dd4432549415f3c65dd52d5c687629efbf4ece1)) |
+| 回归安全性 | 8 | 就新增改动而言，稳定树上的前驱查询、无前驱边界及邻居兼容性检查得以保留；未发现新增分配、释放或引用计数错误。此项较高仅表示未确认新增功能回归，不代表原漏洞已修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0988a0ea791999ebbf95693f2676381825b05033/mm/mmap.c)) |
+| 并发与资源安全 | 1 | 栈扩展仍可在仅持 mmap 读锁时修改树；写侧的锁不能排斥其他读者。非 RCU 节点重写、复用机制仍然存在，局部游标重置无法保证节点在遍历期间稳定。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/0988a0ea791999ebbf95693f2676381825b05033/mm/mmap.c)) |
+
+补丁平均分：**3.0 / 10**。计算式：`(1 + 4 + 1 + 8 + 1) ÷ 5 = 3.0`。

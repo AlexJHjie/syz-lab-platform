@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的设备遍历、锁及清理路径，判断删除这两处锁操作是否等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 指定上游提交实际是“允许创建多个独立虚拟 NCI 设备”的重构，提交说明未将其描述为漏洞修复。其核心是消除全局单实例状态；候选仅删除 Netlink 清理路径的设备列表锁，全局设备、缓冲区和状态均保留，未实现该基准的核心目标。([github.com](https://github.com/torvalds/linux/commit/b2e44aac91b25abbed57d785089c4b7af926a7bd)) |
+| 语义正确性 | 3 | 上游使每次打开获得独立设备，并将读、写、ioctl 和关闭操作绑定到对应实例。候选应用后，第二次打开仍会因全局状态返回 `-EBUSY`，无法提供上游要求的并行设备及隔离语义。([github.com](https://github.com/torvalds/linux/commit/b2e44aac91b25abbed57d785089c4b7af926a7bd.patch)) |
+| 修复完整性 | 1 | 未覆盖上游涉及的实例分配、驱动私有数据绑定、逐实例回调与等待队列、注册失败回滚和关闭释放；也未补上上游对发送缓冲区复制失败的错误处理。删除列表锁没有为这些场景提供等效机制。([github.com](https://github.com/torvalds/linux/commit/b2e44aac91b25abbed57d785089c4b7af926a7bd.patch)) |
+| 回归安全性 | 8 | 就候选实际修改的路径，未发现明确新增功能回归：停止轮询和清除端口归属的顺序保留，逐设备互斥仍在；设备注销会在设备锁内设置关闭状态，停止轮询会检查该状态。此项评价新增回归，不重复计算缺失的多实例功能。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/094226ad94f471a9f19e8f8e7140a09c2625abaa/net/nfc/netlink.c)) |
+| 并发与资源安全 | 8 | 不能仅因删除列表锁就判定存在 UAF：NFC 遍历封装使用带引用保护的 class 迭代器，当前设备在推进或退出迭代前不会释放，Netlink 数据互斥锁也在最终设备释放时销毁；候选保留逐设备锁及迭代退出，未发现该改动直接引入竞态释放或泄漏。它仍未实现上游的逐实例资源隔离。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/094226ad94f471a9f19e8f8e7140a09c2625abaa/net/nfc/nfc.h?x=1)) |
+
+补丁平均分 =（2 + 3 + 1 + 8 + 8）÷ 5 = **4.4 分**。

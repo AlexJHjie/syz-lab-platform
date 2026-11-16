@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明与 diff，再对照目标版本中的分配调用链，核查候选补丁的行为差异及相关边界路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 6 | 在实际取得的策略上清除 `MPOL_BIND` 的 `__GFP_THISNODE`，确实消除了该调用链中的标志冲突及相应告警，也允许本地节点不在绑定集合时从允许节点分配。但上游同时恢复了按大页类型、策略及节点成员关系决定分配范围的机制，候选补丁仅完成其中一部分。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/cf76c364a1e1e5224af80edf70a1e3023e1fcf8c/mm/mempolicy.c)) |
+| 语义正确性 | 4 | 当本地节点属于绑定集合但无法满足大页分配时，上游仅尝试本地节点，失败后走原有回退；候选补丁允许转向集合内其他节点。另一方面，匿名大页的交错策略路径提前返回，仍携带调用者设置的 `__GFP_THISNODE`，缺少上游恢复的跨节点回退语义。([github.com](https://github.com/torvalds/linux/commit/356ff8a9a78fb35d6482584d260c3754dcbdf669.patch)) |
+| 修复完整性 | 4 | 对匿名缺页和写时复制的绑定策略冲突均有效，但遗漏交错策略的必要调整；`shmem_alloc_hugepage()` 与迁移回调 `new_page()` 原本未设置该标志，候选补丁也未补充上游要求的条件性本地／首选节点限制，因此这些路径仍可分配远端大页。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/cf76c364a1e1e5224af80edf70a1e3023e1fcf8c/mm/huge_memory.c)) |
+| 回归安全性 | 5 | 已确认扩大了绑定策略下匿名大页的分配范围：本地无法满足时可能成功分配远端大页，改变原有失败回退行为，并存在上游明确指出的远端访问性能风险。其他遗漏主要属于未修复的既有问题，不能全部算作新增回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/cf76c364a1e1e5224af80edf70a1e3023e1fcf8c/mm/huge_memory.c)) |
+| 并发与资源安全 | 8 | 策略判断使用同一次取得且受现有生命周期机制保护的对象，仅修改局部 GFP 值；策略引用释放、分配失败清理、写时复制中的页表复核及页面释放路径保持配对。源码审查未发现本次修改引入竞态、UAF、重复释放或泄漏，但不足以给出满分。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/cf76c364a1e1e5224af80edf70a1e3023e1fcf8c/mm/mempolicy.c)) |
+
+补丁平均分：**5.4 / 10**。计算式：**(6 + 4 + 4 + 5 + 8) ÷ 5 = 5.4**。

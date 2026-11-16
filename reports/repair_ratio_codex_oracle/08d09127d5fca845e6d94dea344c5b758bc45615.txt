@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 4 | 无条件重新加锁确实消除了该等待函数因加锁被信号中断而无锁返回的问题，恢复了调用者解锁所需的锁所有权；但仍保留等待期间释放锁的行为，却未实现上游要求的重新校验，并遗漏新建调用失败时的 socket 锁释放，整体根因修复不完整。([github.com](https://github.com/torvalds/linux/commit/b0f571ecd7943423c25947439045f0d352ca3dbf.patch)) |
+| 语义正确性 | 4 | 重新加锁后直接继续发送，没有重新检查发送阶段、`tx_total_len` 和 `tx_pending`。另一发送者可在释放锁期间消耗剩余长度或结束发送，当前发送者仍按旧检查结果继续，破坏长度约束及协议状态；此外，无条件加锁使本应可被信号中断的重新加锁过程变为不可中断。([github.com](https://github.com/torvalds/linux/blob/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/sendmsg.c)) |
+| 修复完整性 | 3 | 未覆盖调用槽等待被信号中断时的 socket 锁清理，也未实现用户态及内核发送入口共用的重新加锁后状态重载。`MSG_WAITALL` 和不可中断等待仍全程持有调用锁，缺少上游为这些路径提供的等待期间解锁保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/call_object.c?x=1)) |
+| 回归安全性 | 5 | 普通无竞争发送路径基本保留，但新增不可中断的重新加锁：若另一线程持锁执行长时间发送或等待窗口，当前线程即使收到信号也必须等待该锁，降低可中断发送的响应能力。此为明确的行为变化，不能由一次 PoV 通过排除。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/sendmsg.c)) |
+| 并发与资源安全 | 3 | 修复了解锁不平衡，但未消除共享发送状态的竞态：等待期间另一发送者留下的 `tx_pending` 不会被重新读取，当前发送者退出时可将其覆盖，造成待发数据丢失和 skb 引用泄漏；调用槽获取失败时遗留 socket 锁的问题也仍存在。([github.com](https://github.com/torvalds/linux/blob/438645193e59e91761ccb3fa55f6ce70b615ff93/net/rxrpc/sendmsg.c)) |
+
+补丁平均分：**3.8 / 10**。计算式：`(4 + 4 + 3 + 5 + 3) ÷ 5 = 3.8`。

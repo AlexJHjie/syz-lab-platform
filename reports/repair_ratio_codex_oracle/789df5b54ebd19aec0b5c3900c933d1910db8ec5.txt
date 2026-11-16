@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中的调用路径及内存分配、释放约束，最后按指定格式给出评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的分配约束：属性值缓冲区无需物理连续，改用 `kvmalloc`，允许大于一页的分配在 `kmalloc` 失败后回退至 `vmalloc`，消除对高阶连续内存的不必要依赖。([github.com](https://github.com/torvalds/linux/commit/cc12a6f25e07ed05d5825a1664b67a970842b2ca.patch)) |
+| 语义正确性 | 10 | 已核对目标版本：缓冲区用于属性值读取、校验和同步复制，相关操作兼容虚拟连续内存；保留零长度值、分配失败返回 `-ENOMEM`、属性迁移顺序及状态更新语义，与上游等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/644e9524388a5dbc6d4f58c492ee9ef7bd4ddf4d/fs/ext4/xattr.c?raw=1)) |
+| 修复完整性 | 10 | 覆盖上游全部实质修改，包括分配方式及统一出口的配对释放；inode 内存储值和外部 EA inode 值均经过该缓冲区，同一事务内循环迁移多个属性及各错误出口均获得相同保护。([github.com](https://github.com/torvalds/linux/commit/cc12a6f25e07ed05d5825a1664b67a970842b2ca.patch)) |
+| 回归安全性 | 9 | 目标版本的下游读写逻辑兼容 `vmalloc` 地址，失败处理及迁移行为保持不变；新增回退路径支持 `GFP_NOFS`，未发现实质回归。验证依据为源码审查，输入中的一次 PoV 重放尚未覆盖内存压力及故障注入场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/644e9524388a5dbc6d4f58c492ee9ef7bd4ddf4d/fs/ext4/xattr.c?raw=1)) |
+| 并发与资源安全 | 10 | 调用者持有 xattr 写锁，缓冲区为单次调用私有对象；正常及异常出口统一使用 `kvfree`，正确释放两种分配结果，原有 buffer head 和辅助对象清理保持完整。目标版本的虚拟映射分配也落实 `GFP_NOFS` 回收约束，未发现新增竞态、死锁或泄漏路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/644e9524388a5dbc6d4f58c492ee9ef7bd4ddf4d/fs/ext4/inode.c)) |
+
+补丁平均分：**9.8 / 10**。计算式：`(10 + 10 + 10 + 9 + 10) ÷ 5 = 9.8`。

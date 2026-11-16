@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再结合目标版本的调用链与状态处理核对候选补丁。
+
+候选补丁调用的查找函数会先校验整个 inode 内的 xattr 列表，因此需要按完整校验的实际效果判断，不能仅因原遍历循环未加边界检查就认定遗漏。我会继续核对校验的锁保护、无属性分支和错误返回路径。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复针对 inode 打开后遭破坏、遍历 xattr 列表时缺少边界检查的问题。候选调用的 `ext4_xattr_ibody_find()` 会先完整校验列表，逐项检查下一条目是否越界；校验失败即返回 0，能够恢复上游要求的遍历安全不变量，并非仅阻断一次 PoV。([github.com](https://github.com/torvalds/linux/commit/2220eaf90992c11d888fe771055d4de330385f01.patch)) |
+| 语义正确性 | 9 | 保留无 xattr 时的容量计算，以及合法属性布局下的空间计算。查找不到 `system.data` 本身不会导致已有其他属性的普通 inode 被拒绝；仅在已有 inline 状态却找不到对应属性时返回 0。使用实际查找到的条目计算可回收空间，也避免依赖失效的缓存偏移。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/ext4/inline.c)) |
+| 修复完整性 | 9 | 完整列表校验发生在名称查找之前，因此 `system.data` 之后的损坏条目同样受到保护，不存在找到目标后漏检尾部的问题。覆盖有无 inline 数据、目标属性缺失及损坏校验失败等相关分支；失败仍经外层函数解锁并释放 inode 缓冲区。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/ext4/xattr.c?review=1)) |
+| 回归安全性 | 8 | 对合法元数据未发现功能性回归，新增严格校验拒绝的是损坏布局。不过，相比上游在原循环内检查边界，候选增加完整结构和值校验以及名称查找，带来额外遍历开销；其实际性能影响尚未得到验证。([github.com](https://github.com/torvalds/linux/commit/2220eaf90992c11d888fe771055d4de330385f01.patch)) |
+| 并发与资源安全 | 9 | 校验、查找和容量遍历均处于已有 `xattr_sem` 读锁范围内，与正常属性修改的写锁互斥。新增查找仅借用现有 inode 缓冲区，不获取额外引用或分配资源；错误返回仍执行原有释放流程，未发现新增死锁、泄漏或重复释放问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/da8e7da11e4ba758caf4c149cc8d8cd555aefe5f/fs/ext4/inline.c)) |
+
+补丁平均分：**8.8 / 10**。计算式：`(9 + 9 + 9 + 8 + 9) ÷ 5 = 8.8`。

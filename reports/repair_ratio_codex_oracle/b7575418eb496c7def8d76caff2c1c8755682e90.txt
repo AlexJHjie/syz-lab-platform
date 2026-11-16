@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的发送路径及相关调用，确认候选补丁是否提供等效保护。
+
+已读到上游完整补丁。候选补丁将重置 MAC 头的位置提前到了 VLAN 解析之前；该解析可能触发缓冲区重分配，我正在核对重分配时头部偏移的处理，以判断提前重置是否仍与上游等效。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游一样，在发送入口统一将 MAC 头重置到当前数据起点，消除了对调用者已初始化 MAC 头的错误依赖，覆盖 qdisc bypass 等入口，避免后续通过错误头部偏移访问内存。([github.com](https://github.com/torvalds/linux/commit/9114daa825fc3f335f9bea3313ce667090187280.patch)) |
+| 语义正确性 | 10 | 唯一实质差异是将重置提前到 VLAN 解析之前。该解析直接基于 `skb->data`；其线性化及重分配过程保留 MAC 头相对数据起点的位置，因此首次使用 `eth_hdr()` 时与上游状态等效。([github.com](https://github.com/torvalds/linux/blob/f346b0becb1bc62e45495f9cdbae3eef35d0b635/net/batman-adv/main.c)) |
+| 修复完整性 | 10 | 重置位于各发送分支之前，统一保护 VLAN、单播、广播及后续辅助处理。已核对 VLAN 线性化成功、失败及重分配场景，未发现提前重置造成保护失效；网格未激活时仍直接丢包，无需读取 MAC 头。([github.com](https://github.com/torvalds/linux/blob/f346b0becb1bc62e45495f9cdbae3eef35d0b635/net/batman-adv/soft-interface.c)) |
+| 回归安全性 | 10 | 提前重置不改变 VLAN 提取结果或报文内容；正常发送、协议过滤、统计、返回值及错误清理保持原有行为。重分配会正确维护已设置的 MAC 头偏移，未发现相对上游新增的功能回归。([github.com](https://github.com/torvalds/linux/blob/f346b0becb1bc62e45495f9cdbae3eef35d0b635/net/batman-adv/main.c)) |
+| 并发与资源安全 | 10 | 新增操作仅更新当前 skb 的头部偏移，不分配资源或改变引用计数；符合发送路径的 skb 使用约束。已核对克隆缓冲区重分配及发送、丢弃后的释放路径，未引入竞态、悬空指针、重复释放或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/gregkh/linux/f346b0becb1bc62e45495f9cdbae3eef35d0b635/include/linux/skbuff.h)) |
+
+补丁平均分：**10.0**。计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

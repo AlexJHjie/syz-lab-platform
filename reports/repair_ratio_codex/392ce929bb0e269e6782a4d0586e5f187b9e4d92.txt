@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游针对广告报告缺少边界验证导致的越界读取。候选在读取计数、报告头及广告数据前分别校验，并明确包含 RSSI 所需的额外字节，恢复了逐条解析不得越过有效数据尾部的安全不变量。([github.com](https://github.com/torvalds/linux/commit/3a56ef719f0b9682afb8a86d64b2399e36faa4e6.patch)) |
+| 语义正确性 | 9 | 合法报告的处理顺序、RSSI 提取、31 字节限制及后续发现、连接和扫描响应合并逻辑保持不变。畸形报告改为提前停止；未保留上游新增的恶意数据日志，存在诊断行为差异，但未发现功能契约错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/119c85055d867b9588263bca59794c872ef2a30e/net/bluetooth/hci_event.c)) |
+| 修复完整性 | 9 | 循环入口检查等效覆盖上游的下一报告边界保护，并覆盖首报告头不完整、数据截断、缺少 RSSI、计数与实际报告数不符等情况；完整但超长的报告仍按原逻辑跳过。相对上游本次修复范围，未发现必要路径遗漏。([github.com](https://github.com/torvalds/linux/commit/3a56ef719f0b9682afb8a86d64b2399e36faa4e6.patch)) |
+| 回归安全性 | 9 | 总长度预检采用每条报告“固定头＋RSSI”的必要下界，不会排除完整合法报文，零长度广告数据仍可处理。计数过大且整体不足时会丢弃整个畸形事件，较上游可能保留有效前缀的行为更严格，但未发现合法输入回归。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/119c85055d867b9588263bca59794c872ef2a30e/include/net/bluetooth/hci.h?x=1)) |
+| 并发与资源安全 | 9 | 原有设备锁继续保护报告处理；新增提前返回位于加锁前，循环退出仍执行解锁，事件缓冲区仍由外层统一释放。逐条长度检查保证指针推进不越过尾部，未新增分配、引用持有或异步路径，未发现死锁、泄漏或生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/119c85055d867b9588263bca59794c872ef2a30e/net/bluetooth/hci_event.c)) |
+
+补丁平均分：**9.0**。计算式：**(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0**。

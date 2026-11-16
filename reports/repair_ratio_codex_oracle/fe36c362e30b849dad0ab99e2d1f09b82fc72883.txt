@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 9 | 上游修复的是静态偏移校验失败时遗漏释放键数组的问题。候选补丁在该失败路径必经的 `put_chain` 中释放 `tcfp_keys`，恢复失败初始化必须回收所分配键数组的安全不变量，与上游实现等效。([github.com](https://github.com/torvalds/linux/commit/1b483d9f5805c7e3d628d4995e97f4311fcb82eb.patch)) |
+| 语义正确性 | 9 | 保留偏移校验、错误返回值和参数发布时序。与上游相比，候选补丁先释放链引用、后释放键数组；键数组属于尚未发布的独立参数对象，两者没有释放依赖。键数组分配失败时新增操作为 `kfree(NULL)`，安全且不改变错误处理结果。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/net/sched/act_pedit.c)) |
+| 修复完整性 | 9 | 覆盖任意一个键触发静态偏移校验失败的情况，以及新建、替换操作中的同类失败；扩展键、参数对象和动作引用仍沿原路径清理。批量操作失败时，当前失败对象与此前成功对象分别由初始化错误路径和外层回滚负责，未发现遗漏或重复清理。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/net/sched/act_pedit.c)) |
+| 回归安全性 | 9 | 新增释放仅作用于初始化失败路径。成功创建、替换及绑定已有动作的行为保持原样；进入新增释放的两种情况分别持有有效键数组或空指针，未发现合法输入行为变化、重复释放或新增资源耗尽问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/net/sched/act_pedit.c)) |
+| 并发与资源安全 | 9 | 失败时新参数尚未通过 RCU 发布，可直接释放；替换失败不会释放已有动作正在使用的参数。成功替换和动作销毁仍通过原有 RCU 回调回收已发布参数，链引用及动作引用也保持配对释放，未发现新增竞态、UAF 或泄漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/22b8cc3e78f5448b4c5df00303817a9137cd663f/net/sched/act_pedit.c)) |
+
+补丁平均分：**9.0**。计算式：`(9 + 9 + 9 + 9 + 9) ÷ 5 = 9.0`。

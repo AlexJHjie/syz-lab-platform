@@ -1,0 +1,11 @@
+我会先读取上游提交的完整 diff，再结合目标版本的游标分配、查找和释放路径核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 根因是日志恢复按 LSN 跳过重放后，缓冲区已绑定校验回调却未实际校验，后续缓存读取也不会补验。候选仅限制 B 树高度及释放循环，能阻断已知越界，但未恢复“跳过重放的缓冲区须通过读取校验”的安全不变量。([github.com](https://github.com/torvalds/linux/commit/22ed903eee23a5b174e240f1cdfa9acf393a5210.patch)) |
+| 语义正确性 | 4 | 对过高游标返回 `-EFSCORRUPTED` 合理；但高度正常、CRC 或其他元数据字段损坏时，仍无法像上游一样在跳过重放处返回校验错误并终止恢复。错误检测时序及可观察行为不等效。([github.com](https://github.com/torvalds/linux/commit/22ed903eee23a5b174e240f1cdfa9acf393a5210.patch)) |
+| 修复完整性 | 2 | 上游对跳过分支中具有校验回调的各类缓冲区执行相应校验，涵盖 AGF、AGI、AGFL、B 树及目录等。候选只覆盖 B 树查找和游标销毁，遗漏其他缓冲区类型，以及树高合法但内容损坏的场景；重复命中已有回调的缓存也不会提供等效保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/xfs/xfs_buf_item_recover.c)) |
+| 回归安全性 | 8 | 合法树高不受新增条件影响；合法游标的释放范围保持原样。异常树高在访问层级数组前被拒绝，未发现此次改动新增正常功能错误或兼容性问题，但这些局部防护不能弥补恢复校验遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/xfs/libxfs/xfs_btree.h)) |
+| 并发与资源安全 | 7 | 释放循环受实际分配容量约束，可避免异常高度导致清理越界；查找报错后，CoW 恢复路径仍会销毁游标、释放 AGF 并取消事务。未发现新增锁、引用计数或释放错误；但未校验缓冲区继续留在缓存中供后续使用的问题仍存在。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/1b929c02afd37871d5afb9d498426f83432e71c2/fs/xfs/libxfs/xfs_btree.h)) |
+
+补丁平均分：**4.6 / 10**。计算式：`(2 + 4 + 2 + 8 + 7) ÷ 5 = 4.6`。

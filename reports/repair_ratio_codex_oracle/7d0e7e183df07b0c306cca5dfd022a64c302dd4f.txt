@@ -1,0 +1,11 @@
+我会先读取上游提交的说明与完整 diff，再核对目标版本中的缓冲区处理及调用路径，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：终止符相对原始缓冲区基址写入，消除了多行处理推进局部指针后，再叠加累计长度导致的越界零字节写入。([github.com](https://github.com/torvalds/linux/commit/08d60e5999540110576e7c1346d486220751b7f9.patch)) |
+| 语义正确性 | 10 | 基线已为终止符预留空间；修改后在正确位置终止字符串，返回长度仍不包含终止符。前缀、换行、截断及零容量时不写入的行为均保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk.c?review=1)) |
+| 修复完整性 | 10 | 修复位于共用函数，覆盖 syslog、控制台及 kmsg 单条与批量转储路径；多行、空间不足退出和批量转储中缓冲区基址逐次调整的场景均获得等效保护，未发现上游修复范围内的遗漏。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk.c?review=1)) |
+| 回归安全性 | 10 | 仅纠正终止符位置，保留输出长度、syslog 部分读取状态、日志序号推进及控制台回调参数；批量转储仍按返回长度拼接记录，不会因终止符占用额外的有效输出长度。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk.c?review=1)) |
+| 并发与资源安全 | 10 | 写入仍发生在调用者提供且当前有效的读取缓冲区内；既有容量检查保证终止符位置合法。锁与控制台交接时序、分配释放路径均未改变，无锁转储也未引入新的共享状态操作。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/e68061375f792af245fefbc13e3e078fa92d3539/kernel/printk/printk.c?review=1)) |
+
+补丁平均分：**10.0**，计算式：`(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0`。

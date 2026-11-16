@@ -1,0 +1,11 @@
+我会先读取上游提交的说明和完整差异，再核对目标基线中的故障处理调用链与状态判断，最后按五项指标评分。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游在 GUP 权限检查阶段拒绝对无 `VM_WRITE` 的 hugetlb 映射执行强制写入。候选仅删除告警，仍允许不受支持的写故障进入 hugetlb；返回失败的保护原本就存在，因此只是消除症状。([github.com](https://github.com/torvalds/linux/commit/f347454d034184b4f0a2caf6e14daf7848cea01c.patch)) |
+| 语义正确性 | 4 | 常见路径仍可通过原有检查返回失败，并保留正常写入及只读解除共享行为；但拒绝时机不等效：非法请求仍可能先分配资源、安装只读 PTE 或触发 userfaultfd，也可能因分配失败返回内存不足，而非上游在入口直接返回的 `-EFAULT`。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/247f34f7b80357943234f93f247a1ae6b6c3a740/mm/hugetlb.c)) |
+| 修复完整性 | 3 | 未补充统一的 GUP 入口限制。已有只读页虽会在写保护处理中失败，缺页及 userfaultfd 路径却能在到达该检查前产生状态变化或等待；候选未覆盖上游通过提前拒绝一并阻断的这些场景。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/247f34f7b80357943234f93f247a1ae6b6c3a740/mm/gup.c)) |
+| 回归安全性 | 8 | 条件判断和故障返回值保持不变，正常读写及解除共享分支未被修改，未发现新增功能性回归；但删除了检测不受支持写故障的诊断，且未获得上游提前拒绝所提供的行为保障。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/247f34f7b80357943234f93f247a1ae6b6c3a740/mm/hugetlb.c)) |
+| 并发与资源安全 | 7 | 未改变锁、引用计数及退出清理顺序，未发现新增死锁、UAF 或重复释放。仍有资源处理缺口：非法强制写入可以先消耗大页并建立映射，再返回失败；该页随映射保留，并非已确认的引用泄漏，但缺少上游避免此类资源消耗的保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/247f34f7b80357943234f93f247a1ae6b6c3a740/mm/hugetlb.c)) |
+
+补丁平均分：**4.8 / 10**。计算式：`(2 + 4 + 3 + 8 + 7) ÷ 5 = 4.8`。

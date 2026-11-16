@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和差异，再核对目标版本中的调用与释放路径，确认候选补丁的覆盖范围及回归风险。
+已读取上游提交说明和完整 diff；候选补丁与上游修改一致，修复的是匿名共享内存 VMA 在销毁时漏减名称引用的问题。部分目标源码页面读取超时，我会继续通过镜像核对引用计数、复制及失败清理路径。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：VMA 销毁时释放其持有的名称引用，不再因匿名共享内存具有非空 `vm_file` 而漏减引用，直接消除该内存泄漏根因。([github.com](https://github.com/torvalds/linux/commit/a1193de562f54c7c9f60ca9f2db96e50a7608de1.patch)) |
+| 语义正确性 | 10 | `anon_vma_name_put()` 已处理空指针；无条件调用能正确处理有名称和无名称的 VMA，并通过引用计数决定最终释放，符合名称对象的所有权契约。([github.com](https://github.com/torvalds/linux/blob/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/include/linux/mm_inline.h?plain=1)) |
+| 修复完整性 | 9 | 修改统一的名称释放入口，覆盖正常 VMA 销毁及复制失败后经 `vm_area_free()` 清理的路径；复制时取得的名称引用能够配对释放，与上游保护范围一致。([github.com](https://github.com/torvalds/linux/blob/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/kernel/fork.c)) |
+| 回归安全性 | 9 | 目标版本的名称字段是独立指针，无名称时为 NULL；普通未命名文件映射的新增调用为空操作，关闭名称功能时仍使用空实现。未发现本次修改引入的功能或兼容性缺陷。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/include/linux/mm_types.h)) |
+| 并发与资源安全 | 9 | 沿用既有 VMA 生命周期及 `kref` 管理机制，在释放 VMA 内存前归还名称引用；其他 VMA 持有的引用继续保护名称对象，最终引用通过既有回调释放，未发现新增竞态、重复释放或锁依赖。([github.com](https://github.com/torvalds/linux/blob/77856d911a8c8724ee8e2b09d55979fc1de8f1c0/kernel/fork.c)) |
+
+补丁平均分：**9.4**，计算式：`(10 + 10 + 9 + 9 + 9) ÷ 5 = 9.4`。

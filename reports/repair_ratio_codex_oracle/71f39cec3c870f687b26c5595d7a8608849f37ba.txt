@@ -1,0 +1,9 @@
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 10 | 已读取上游提交说明及完整 diff。根因是分配元数据可以合法缺失，记录辅助栈时却直接解引用空指针。候选补丁与上游实质修改完全一致，在首次解引用前检查并返回，恢复“仅在元数据存在时访问”的安全不变量。([github.com](https://github.com/torvalds/linux/commit/13384f6125ad7ebdcc8914fe1e03ded48ce76581.patch)) |
+| 语义正确性 | 10 | 目标版本明确允许元数据因空间限制而缺失；此时跳过辅助诊断记录符合接口语义。元数据存在时，仍按原顺序保留最近两次辅助栈记录，函数返回方式及调用者后续操作均不受影响。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/common.c)) |
+| 修复完整性 | 10 | 检查位于公共记录函数，统一保护工作队列入队和 RCU 回调登记路径；重复调用时同样逐次检查。原有非 slab 对象过滤保持有效，新增返回之前未分配资源或修改辅助栈，因此没有遗漏的失败回滚或清理步骤。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/generic.c)) |
+| 回归安全性 | 10 | 无元数据时仅省略无法保存的诊断信息，工作项仍继续入队，RCU 回调仍继续登记；有元数据时行为保持原样。未改变调度、回调执行或释放语义，也未增加资源消耗路径。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/generic.c)) |
+| 并发与资源安全 | 10 | 新增分支不获取锁、不修改引用计数、不释放对象，也不改变调用者的锁和中断状态；返回发生在栈保存及元数据写入之前。有效元数据路径继续使用原有 `GFP_NOWAIT` 栈保存方式，未引入新的阻塞、生命周期或资源管理问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/614cb5894306cfa2c7d9b6168182876ff5948735/mm/kasan/generic.c)) |
+
+补丁平均分：**10.0**。计算式：**(10 + 10 + 10 + 10 + 10) ÷ 5 = 10.0**。

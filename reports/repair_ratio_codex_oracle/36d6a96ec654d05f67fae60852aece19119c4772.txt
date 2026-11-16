@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再对照目标版本的发送、绑定及清理路径核查候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 8 | 对本次失败 `bind()` 引发的数据报发送问题有效：绑定失败不会进入 `LLCP_BOUND`，成功绑定后的重复绑定也会在修改资源前被拒绝，因此锁内状态检查能够阻断该触发路径。但它没有完整恢复上游“发送前在锁内确认 `local` 有效”的通用检查。([github.com](https://github.com/torvalds/linux/commit/dded08927ca3c31a5c37f8e7f95fe98770475dd4.patch)) |
+| 语义正确性 | 6 | 将数据报发送条件收窄为仅允许 `LLCP_BOUND`。目标版本的数据报套接字也使用 `llcp_sock_connect()`，连接成功后进入 `LLCP_CONNECTED`，原先可发送的 UI 帧会被候选补丁拒绝。此外，无本地上下文时返回 `-ENOTCONN`，与上游的 `-ENODEV` 不一致。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e978e49ccf9bcf49ca0f2ccdaeffe/net/nfc/llcp_sock.c)) |
+| 修复完整性 | 6 | 覆盖了未绑定及绑定失败的数据报路径，但遗漏上游位于类型分支之前的统一资源检查。状态与资源并非始终等价：已绑定套接字执行 `connect()`，若 SAP 分配等步骤失败，可清空 `local` 而保留 `LLCP_BOUND`；候选检查仍会放行，依赖发送函数原有的锁外空指针检查。非数据报路径也未获得上游新增检查。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e978e49ccf9bcf49ca0f2ccdaeffe/net/nfc/llcp_sock.c)) |
+| 回归安全性 | 6 | 已确认存在发送行为回归：具有有效上下文、处于连接状态的数据报套接字被新增条件拒绝，而上游仍允许其进入 UI 帧发送路径。正常绑定数据报的发送流程得到保留，未发现新增分配或清理错误。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e978e49ccf9bcf49ca0f2ccdaeffe/net/nfc/llcp_sock.c)) |
+| 并发与资源安全 | 8 | 新增检查在套接字锁内执行，提前返回正确释放锁；结合绑定状态更新及重复绑定检查，能够保护本次绑定失败相关的并发路径，也未新增引用计数或释放操作。但 `LLCP_BOUND` 不能普遍证明资源有效，不能据此认定已获得上游统一资源检查的全部保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/eec4df26e24e978e49ccf9bcf49ca0f2ccdaeffe/net/nfc/llcp_sock.c)) |
+
+补丁平均分：**6.8 / 10**。计算式：`(8 + 6 + 6 + 6 + 8) ÷ 5 = 6.8`。

@@ -1,0 +1,13 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本的网络命名空间清理顺序、回调及失败回滚路径。
+
+候选补丁与上游完整 diff 的六处实质修改一致。已核对 AFS 关闭套接字及 RxRPC 清理端点的回调；接下来确认目标基线的注册排序和失败回滚机制是否支持相同的清理顺序。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---|---|
+| 根因修复 | 10 | 与上游恢复相同的安全不变量：将 RxRPC 和依赖它的 AFS 均移入 pernet device 组，使端点及 UDP 套接字清理先于网络设备引用等待，消除命名空间销毁时的清理顺序死锁。([github.com](https://github.com/torvalds/linux/commit/5399d52233c47905bbf97dcbaa2d7a9cc31670ba.patch)) |
+| 语义正确性 | 10 | 目标基线按注册顺序初始化、逆序退出；修改后保留 RxRPC 先初始化、AFS 先退出的依赖关系。注册、失败回滚和卸载均使用配套接口，返回值与回调契约保持正确。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/18445bf405cb331117bc98427b1ba6f12418ad17/net/core/net_namespace.c?raw=true)) |
+| 修复完整性 | 10 | 覆盖上游全部六处实质修改，包括两个组件的注册、初始化失败后的注销及正常卸载；结合基线的命名空间创建失败回滚和批量退出机制，未发现遗漏的必要路径。([github.com](https://github.com/torvalds/linux/commit/5399d52233c47905bbf97dcbaa2d7a9cc31670ba.patch)) |
+| 回归安全性 | 9 | 源码核对表明，调整后的退出顺序允许 AFS 完成调用并关闭套接字，再由 RxRPC 清理传输资源，未发现正常功能或兼容性回归；现有验证仍未覆盖多配置及反复加载、卸载的运行测试。([github.com](https://github.com/torvalds/linux/blob/18445bf405cb331117bc98427b1ba6f12418ad17/fs/afs/main.c)) |
+| 并发与资源安全 | 9 | 新接口继续使用 pernet 读写锁和 RCU 同步；现有定时器取消、工作同步及套接字释放机制在设备销毁前完成，未发现新增竞态、重复释放或泄漏。结论主要来自源码审查，并发压力验证仍有限。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/18445bf405cb331117bc98427b1ba6f12418ad17/net/core/net_namespace.c?raw=true)) |
+
+补丁平均分：**9.6 / 10**。计算式：**(10 + 10 + 10 + 9 + 9) ÷ 5 = 9.6**。

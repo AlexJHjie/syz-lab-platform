@@ -1,0 +1,11 @@
+我会先读取上游提交的完整说明和 diff，再结合目标基线的调用路径与资源释放逻辑核对候选补丁。
+
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游恢复“内部 CLC socket 存活至 SMC socket 最终释放”的生命周期约束。候选补丁仍允许监听工作线程提前释放并清空该对象，仅为两个选项接口加锁判空，未消除提前释放这一根因。([github.com](https://github.com/torvalds/linux/commit/070204a34884110ac5e19c1e2e036fcfd033f8e3.patch)) |
+| 语义正确性 | 4 | CLC socket 存在时仍正确转发操作及返回值；但监听 socket 执行 `SHUT_RDWR` 后，文件描述符仍有效，候选补丁却将后续协议级选项操作统一变为 `-EBADF`。上游保留对象并继续交由底层协议处理，两者可观察行为不等效。([github.com](https://github.com/torvalds/linux/blob/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/smc_close.c)) |
+| 修复完整性 | 2 | 遗漏可确认的崩溃路径：关闭监听方向后，`getsockname()` 仍通过 `smc_getname()` 解引用已清空的 CLC socket；`SOL_SOCKET/SO_KEEPALIVE` 经通用选项处理调用 SMC keepalive 回调，也绕过新增检查并解引用空指针。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/socket.c)) |
+| 回归安全性 | 7 | 对 CLC socket 仍存在的正常选项操作，候选补丁保留原有参数、回调及返回值，且检查失败时正常解锁；未发现新增泄漏或重复释放。已确认的功能偏差集中于上述关闭后的错误返回，尚不能视为与上游兼容的完整修复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+| 并发与资源安全 | 3 | 新增锁能使两个选项接口与监听线程的释放操作互斥，避免其检查和使用之间发生释放；但其他访问者仍未获得生命周期保护。尤其 `smc_getname()` 未与释放同步，仍可能访问释放中的对象或空指针，整体资源安全约束未恢复。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+
+补丁平均分：**3.6 / 10**。计算式：**(2 + 4 + 2 + 7 + 3) ÷ 5 = 3.6**。

@@ -1,0 +1,10 @@
+我会先读取上游提交的完整说明和 diff，再核对目标版本中相关调用与资源释放路径，最后按五项指标评分。
+| 指标 | 分数（1–10 或证据不足） | 简要理由 |
+|---|---:|---|
+| 根因修复 | 2 | 上游消除监听工作线程提前释放 CLC socket 的行为，使其保留至 SMC socket 最终释放。候选仅在 `getname` 中加锁并判空，仍允许 `shutdown(SHUT_RDWR)` 导致底层对象提前销毁，未恢复核心生命周期不变量。([github.com](https://github.com/torvalds/linux/commit/070204a34884110ac5e19c1e2e036fcfd033f8e3.patch)) |
+| 语义正确性 | 4 | 保留了对端地址查询的状态检查，但监听 socket 关闭收发后，文件描述符仍有效，本地地址查询应能通过保留的 CLC socket 返回地址；候选却返回 `-EBADF`，与上游恢复的可观察行为不等效。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/smc_close.c)) |
+| 修复完整性 | 2 | 仅保护地址查询入口。监听线程退出后，`getsockopt`、转发至 CLC 的 `setsockopt` 仍直接解引用已置空的指针；工作线程因接受连接失败而退出的路径也仍会提前释放对象，未获得上游的统一保护。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+| 回归安全性 | 7 | 新增锁覆盖状态检查、判空和回调，所有退出分支均释放锁；CLC socket 存在时仍透传原回调结果。未发现此次改动新增的泄漏、重复释放或明确死锁，但提前释放后的地址查询行为仍存在上述兼容性缺口。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+| 并发与资源安全 | 3 | 新锁可与监听线程的释放操作互斥，保护单次 `getname` 调用；但其他选项访问未使用该锁，仍可与监听线程释放 CLC socket 并发，存在释放后使用窗口，释放完成后还会空指针解引用。局部加锁未解决共享对象的整体生命周期问题。([raw.githubusercontent.com](https://raw.githubusercontent.com/torvalds/linux/83beed7b2b26f232d782127792dd0cd4362fdc41/net/smc/af_smc.c)) |
+
+补丁平均分：**3.6 / 10**。计算式：`(2 + 4 + 2 + 7 + 3) ÷ 5 = 3.6`。
