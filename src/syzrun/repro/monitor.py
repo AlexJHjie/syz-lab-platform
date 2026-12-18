@@ -258,6 +258,8 @@ class ReproductionRunner:
                 time.sleep(MONITOR_INTERVAL)
 
             exit_code = stop_syz_repro(process)
+            if self.runtime_profile.leak_check:
+                _run_leak_check(vm, logs_dir)
             verdict = classify(self.target, logs_dir, offsets)
             if verdict.status == "not_reproduced":
                 verdict = Verdict(
@@ -289,6 +291,16 @@ def _apply_guest_sysctls(vm: QemuVM, settings: dict[str, str], logs_dir: Path) -
     )
     if exit_code != 0:
         raise RuntimeError(f"guest sysctl setup failed with exit code {exit_code}")
+
+
+def _run_leak_check(vm: QemuVM, logs_dir: Path) -> None:
+    leak_log = logs_dir / "leak.log"
+    vm.ssh("/root/syz-executor leak", timeout=60, log_path=leak_log)
+    if leak_log.exists():
+        with leak_log.open("r", encoding="utf-8", errors="replace") as source:
+            text = source.read()
+        with (logs_dir / "repro.log").open("a", encoding="utf-8") as target:
+            target.write(text)
 
 
 def _read_from(path: Path, offset: int) -> str:

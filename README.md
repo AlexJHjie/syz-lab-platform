@@ -75,16 +75,9 @@ cp .env.example .env
 # 在 .env 中配置 PLATFORM_KERNEL_BUILD_IMAGE=syzrun-kernel-build:v2
 ```
 
-批量或单条运行漏洞复现:
+运行漏洞复现:
 
 ```bash
-# 全部漏洞
-./run_all.sh
-
-# 指定多个漏洞
-./run_part.sh
-
-# 单条漏洞
 syzrun run /path/to/vulnerability.json --work-dir work --timeout 30m
 ```
 

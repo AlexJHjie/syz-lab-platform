@@ -38,6 +38,7 @@ class RuntimeProfile:
     execprog_args: list[str] = field(default_factory=list)
     rootfs: RootfsProfile | None = None
     repro_timeout: int = 2 * 60
+    leak_check: bool = False
     target_crash: CrashTargetConfig | None = None
 
     @classmethod
@@ -70,6 +71,9 @@ def load_runtime_profile(vuln: Vulnerability, config_path: Path = DEFAULT_RUNTIM
     if "repro_batch_timeout" in raw_profile:
         raise RuntimeProfileError("runtime profile field 'repro_batch_timeout' is no longer supported")
     repro_timeout = _positive_int(raw_profile, "repro_timeout", default=2 * 60)
+    leak_check = raw_profile.get("leak_check", False)
+    if not isinstance(leak_check, bool):
+        raise RuntimeProfileError("runtime profile field 'leak_check' must be a boolean")
 
     return RuntimeProfile(
         kernel_build_image=_optional_nonempty_string(raw_profile, "kernel-build-image"),
@@ -83,6 +87,7 @@ def load_runtime_profile(vuln: Vulnerability, config_path: Path = DEFAULT_RUNTIM
         repro_timeout=repro_timeout,
         rootfs=_rootfs_profile(raw_profile),
         target_crash=_target_crash_profile(raw_profile),
+        leak_check=leak_check,
     )
 
 

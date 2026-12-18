@@ -616,6 +616,133 @@
     "f41839fbe9126fba553e1c791cd8c62584a2376f": {
       "qemu_args": [ "-smp", "1" ],
       "execprog_args": "-disable=all"
-    }
+    },
+    "093be6563b711d113a7a2fb0ce6684148dbc4541": {
+      "qemu_append": [ "panic_on_warn=1" ],
+      "qemu_args": [ "-smp", "1" ]
+    },
+    "0b33d772a0ebf98d14172032b4c321bec231edbd": {
+      "qemu_append": [ "dummy_hcd.num=32" ]
+    },
+    "25378281cdf7d86a2dafaa3eb332fb39f030ee81": {
+      "rootfs": {
+        "image": "cache/rootfs/rootfs-minimal/rootfs.img",
+        "ssh_key": "cache/rootfs/rootfs-minimal/id_rsa"
+      },
+      "qemu_append": [ "init=/bin/sh", "--", "-c", "\"/bin/mount -t proc proc /proc; /bin/mount -t sysfs sysfs /sys; /bin/mount -t debugfs debugfs /sys/kernel/debug; exec /sbin/init\"" ],
+      "execprog_args": [ "-debug" ]
+    },
+    "46d612afe400d87ea77a211b810b9ab497109796": {
+      "qemu_args": [ "-vga", "none" ]
+    },
+    "5dbcb3217ee872f417a44dc55e36f33516c75a54": {
+      "qemu_append": [ "panic_on_warn=1" ],
+      "qemu_args": [ "-smp", "1" ],
+      "execprog_args": [ "-debug", "-vv=1", "-threaded=0", "-disable=vhci,wifi" ]
+    },
+    "80adeb4b348bed8842a712b8880956e652002fbb": {
+      "execprog_args": [ "-enable=tun,net_dev,binfmt_misc" ]
+    },
+    "8b24b95c287de096d298da178e011cc7079f8ad6": {
+      "leak_check": true,
+      "repro_timeout": 180,
+      "execprog_args": [ "-enable=usb,binfmt_misc", "-procs=7" ]
+    },
+    "9c0b61a007c7ff8c0167a150d86a26563f3e1406": {
+      "rootfs": {
+        "image": "cache/rootfs/rootfs-minimal/rootfs.img",
+        "ssh_key": "cache/rootfs/rootfs-minimal/id_rsa"
+      }
+    },
+    "a828019172aeac7bdd61d6eb42dce0c5d16c7673": {
+      "execprog_args": [ "-debug", "-disable=swap,wifi,usb,ieee802154,devlink_pci,nic_vf,vhci,binfmt_misc" ]
+    },
+    "a82a821a4aeab35a6104e66eb32a6304dfccf780": {
+      "qemu_append": [ "usb-storage.delay_use=0", "scsi_mod.scan=sync" ],
+      "execprog_args": [ "-debug" ]
+    },
+    "b3c20faa82ee1bbcec5c7eddb44e2c23b20b891a": {
+      "guest_sysctls": {
+        "net.netfilter.nf_flowtable_udp_timeout": "1",
+        "net.netfilter.nf_conntrack_udp_timeout": "1",
+        "net.netfilter.nf_conntrack_udp_timeout_stream": "1"
+      },
+      "execprog_args": [ "-enable=ieee802154,binfmt_misc" ]
+    },
+    "b47e96994e7d4dfcdaeea11b439b6a7376aff3cf": {
+      "qemu_args": [ "-smp", "2,cores=1,threads=2,sockets=1" ]
+    },
+    "b815db1b02e3996a493f6a75db944ad04f2141a8": {
+      "execprog_args": [ "-debug" ]
+    },
+    "c9cf3c283dd09f85c4a6dd1d3ea4ac0648a6a4ef": {
+      "execprog_args": [ "-sandbox=none", "-disable=close_fds" ]
+    },
+    "e1ce9a820818c6d2c215f7245c9ee3daf7c08a3f": {
+      "qemu_append": [ "kmsan.panic=0" ]
+    },
+    "e338c5864b12cfa0d66733fa5d2ac5995db3a0ae": {
+      "rootfs": {
+        "image": "cache/rootfs/rootfs-minimal/rootfs.img",
+        "ssh_key": "cache/rootfs/rootfs-minimal/id_rsa"
+      },
+      "repro_timeout": 180,
+      "execprog_args": [ "-threaded=1", "-procs=1", "-sandbox=none" ]
+    },
+    "f3202ee6d10e6211a6ad41f5db5ab2bd44e332d4": {
+      "qemu_args": [ "-vga", "none" ],
+      "execprog_args": [ "-enable=binfmt_misc" ]
+    },
+    "faa6305f77f5fc2b588413facbcdcbf4fe39e3fe": {
+      "rootfs": {
+        "image": "cache/rootfs/rootfs-minimal/rootfs.img",
+        "ssh_key": "cache/rootfs/rootfs-minimal/id_rsa"
+      }
+    },
+    "0758f0452630d5959be551e0efddaa797c2c12c7": { "repro_timeout": 180 },
+    "10d2a3e7a673f1c1c0bedfd97103648bd0f67a3d": { "repro_timeout": 180 },
+    "115385ab66b48e7bd1f2eb642de3c1e16b33d3b4": {
+      "repro_timeout": 180,
+      "rootfs": {
+        "image": "cache/rootfs/rootfs-minimal/rootfs.img",
+        "ssh_key": "cache/rootfs/rootfs-minimal/id_rsa"
+      },
+      "qemu_append": [ "hung_task_panic=0" ],
+      "qemu_args": [ "-smp", "4", "-m", "4096" ],
+      "execprog_args": [ "-procs=5", "-repeat=3000", "-sandbox=none" ]
+    },
+    "186780e3274fd3e622f628a8283f5ff93518a8ee": {
+      "repro_timeout": 180,
+      "execprog_args": [ "-debug", "-threaded=0", "-procs=1" ]
+    },
+    "287863da6facab13033356dd54ef185395b52fd7": {
+      "repro_timeout": 180,
+      "execprog_args": [ "-threaded=1", "-procs=4", "-repeat=0" ]
+    },
+    "2cfe846eee495a60e909f7e0610059d124808694": { "repro_timeout": 180 },
+    "361f34eb4e00d82a273d2831da5544c40c93f9c9": {
+      "repro_timeout": 180,
+      "execprog_args": [ "-threaded=1", "-procs=6", "-repeat=0" ]
+    },
+    "4bf895ecfe2a0d2f69834019c8780d7430506125": { "repro_timeout": 180 },
+    "52705a075d59cc8ab0ee3bb7fb608277c37b8191": { "repro_timeout": 180 },
+    "580ab2e4a2bffb5ed1c1647e2aab6d57541a1791": { "repro_timeout": 180 },
+    "5e3b861cd79477fcc5bcbd6c49551c546bf28707": { "repro_timeout": 180 },
+    "81e93554cd53978487b522b12b9da83744e52394": {
+      "repro_timeout": 180
+    },
+    "948ea092109fe23ccc5244e13630b33deb2638e7": { "repro_timeout": 180 },
+    "a58ef01f0578e659755cfac51368cc2373d4324f": { "repro_timeout": 180 },
+    "b4c579830817f528518d7a846a953805093a0770": { "repro_timeout": 180 },
+    "c63a850ec58f89993a6bb3a4fd321fd454f83a93": {
+      "repro_timeout": 180,
+      "execprog_args": [ "-debug" ]
+    },
+    "ca6c4caa5962008a01df1646255596a566f06885": {
+      "repro_timeout": 180,
+      "execprog_args": [ "-threaded=1", "-procs=1", "-sandbox=none" ]
+    },
+    "d7ded066cf0d16de059389b1b30052d295c3f77c": { "repro_timeout": 180 },
+    "f09bbc4ef633d4ecdd0f7b0f297961d2fb85e021": { "repro_timeout": 180 }
   }
 }

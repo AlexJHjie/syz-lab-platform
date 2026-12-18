@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import urllib.request
 from dataclasses import dataclass
@@ -38,12 +39,21 @@ def fetch_artifacts(
     metadata_dst = layout.input_dir / "vuln.json"
     shutil.copy2(vuln.source_path, metadata_dst)
 
-    kernel_config = _download_cached(
-        vuln.crash.kernel_config,
-        layout,
-        "kernel.config",
-        syzbot_base_url,
-    )
+    local_config = os.environ.get("PLATFORM_KERNEL_CONFIG")
+    if local_config:
+        source = Path(local_config).expanduser().resolve()
+        if not source.is_file() or source.stat().st_size == 0:
+            raise ValueError(f"local kernel config must be a non-empty file: {source}")
+        kernel_config = layout.input_dir / "kernel.config"
+        if source != kernel_config.resolve():
+            shutil.copy2(source, kernel_config)
+    else:
+        kernel_config = _download_cached(
+            vuln.crash.kernel_config,
+            layout,
+            "kernel.config",
+            syzbot_base_url,
+        )
     syz_reproducer = _download_cached(
         vuln.crash.syz_reproducer,
         layout,

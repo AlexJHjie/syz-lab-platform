@@ -50,13 +50,13 @@ class Verdict:
 
 
 PREFIX = r"^\s*(?:\[[^\]\r\n]*\]\s*)*"
-WARNING_AT = re.compile(PREFIX + r"WARNING:(?=\s+(?:CPU:\s+\d+(?:\s+PID:\s+\d+)?\s+)?at\b)", re.I)
+WARNING_AT = re.compile(PREFIX + r"WARNING:(?=\s+(?:(?:CPU:\s+\d+(?:\s+PID:\s+\d+)?|[\w./-]+:\d+)\s+)?at\b)")
 UBSAN_START = re.compile(PREFIX + r"(?:BUG:\s+)?UBSAN:\s+[a-z][a-z0-9-]*", re.I)
 REPORT_STARTS = (
     ("MEMORY_LEAK", re.compile(PREFIX + r"BUG:\s+memory leak\b", re.I)),
     ("KASAN", re.compile(PREFIX + r"BUG:\s+KASAN:", re.I)),
     ("KMSAN", re.compile(PREFIX + r"BUG:\s+KMSAN:", re.I)),
-    ("WARNING", re.compile(PREFIX + r"WARNING:", re.I)),
+    ("WARNING", re.compile(PREFIX + r"WARNING:")),
     ("GPF", re.compile(PREFIX + r"(?:BUG:\s+GPF\b|general protection fault(?:\b|:))", re.I)),
     ("DIVIDE_ERROR", re.compile(PREFIX + r"divide error:", re.I)),
     ("HUNG_TASK", re.compile(PREFIX + r"INFO:\s+task .+ blocked for more than\b", re.I)),
@@ -234,7 +234,7 @@ def fingerprint(text: str, kind: str) -> CrashFingerprint:
             subtype = "invalid-free"
     functions: list[str] = []
     for line in lines:
-        if structured and ("[inline]" in line or re.match(PREFIX + r"\?", line)):
+        if (structured or kind == "WARNING") and ("[inline]" in line or re.match(PREFIX + r"\?", line)):
             continue
         functions.extend(match.group(1) for match in FUNC_OFFSET.finditer(line))
         functions.extend(match.group(1) for match in FUNC_SOURCE.finditer(line))
@@ -242,6 +242,8 @@ def fingerprint(text: str, kind: str) -> CrashFingerprint:
     excluded = REPORTING | ({"flush_work"} if structured else GENERIC)
     prefixes = LOCK_HELPERS if structured else GENERIC_PREFIXES
     specific = tuple(dict.fromkeys(fn for fn in candidates if fn not in excluded and not fn.startswith(prefixes)))
+    if not specific and kind == "WARNING" and not structured:
+        specific = tuple(dict.fromkeys(COMPILER_SUFFIX.sub("", fn) for fn in functions if fn not in REPORTING))
     limit = 2 if kind == "LOCKDEP" else 1 if structured else 8 if kind in {"KASAN", "KMSAN"} else 5
     functions = specific[-1:] if kind == "WARNING" and not structured else specific[:limit]
     return CrashFingerprint(kind, subtype, functions)
